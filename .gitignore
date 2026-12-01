@@ -1,0 +1,8 @@
+node_modules/
+output/
+__pycache__/
+*.mp4
+
+# Kişisel: GitHub'a gitmez
+/PERSONAL.md
+/brand_private/
