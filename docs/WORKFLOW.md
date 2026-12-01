@@ -32,7 +32,7 @@ Gothic Y2K: vampir/gotik tema (bordo palet, dolunay, maskot) + 2000'ler PS2 dön
 
 1. **GitHub'da public repo:** README (ne yapar, kurulum, örnek GIF), MIT LICENSE ve fontlar için OFL notu.
 2. **Senaryo dosyası sistemi:** Video, YAML/JSON bir senaryo dosyasıyla tanımlanır. Kod sadece yeni obje gerektiğinde yazılır.
-3. **Kapanış ekranı ve marka:** Kapanış ekranı ✅ (`engine/end_card.py`). Kalan: pixel YouTube banner'ı (2560x1440) üretilir.
+3. **Kapanış ekranı ve marka:** Kapanış ekranı ✅ (`engine/end_card.py`). YouTube banner'ı ✅ (`tools/banner.py`).
 4. **Palete ay ışığı mavisi:** `blood_coal` paletine `night` ve `moon` tonları eklendi ✅ (BRAND.md).
 5. **Maskot sprite sistemi:** 48x56 px sprite ve dört ifade (idle, talk, blink, smirk) ✅ (`engine/mascot.py`). Kalan: yeni tepki animasyonları (BRAND.md).
 6. **Ses senkronu:** Whisper ile kelime zamanları çıkarılır ve altyazılar sese kilitlenir.

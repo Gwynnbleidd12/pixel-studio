@@ -120,3 +120,53 @@ def crt(img, p, box, on=1.0, t=0.0, screen_fill=None):
     else:
         dither_gradient(img, (sx0, sy0, sx1 + 1, sy1 + 1), p["bg1"], p["bg2"])
     return (sx0, sy0, sx1, sy1)
+
+def y2k_window(img, p, box, bar_h=9, tail=None):
+    """2000'ler arayüz penceresi: krom çerçeve, başlık çubuğu, üç düğme. İç kutuyu döndürür.
+    tail: (taban_x, uç_x, uç_y) verilirse alt kenardan o noktaya konuşma oku çizilir."""
+    x0, y0, x1, y1 = box
+    d = ImageDraw.Draw(img)
+    d.rectangle((x0 - 1, y0 - 1, x1 + 1, y1 + 1), fill=p["bg0"])
+    d.rectangle(box, fill=p["night"], outline=p["moon"])
+    dither_gradient(img, (x0 + 1, y0 + 1, x1, y0 + bar_h), p["fang"], p["moon"])  # krom
+    d.line((x0 + 1, y0 + bar_h, x1 - 1, y0 + bar_h), fill=p["bg0"])
+    for i, role in enumerate(("main2", "accent", "moon")):  # sağdan sola düğmeler
+        bx = x1 - 8 - i * 8
+        d.rectangle((bx, y0 + 2, bx + 5, y0 + bar_h - 2), fill=p[role], outline=p["bg0"])
+    if tail:
+        tx, ex, ey = tail
+        d.polygon([(tx, y1), (ex, ey), (tx + 9, y1)], fill=p["night"], outline=p["moon"])
+        d.line((tx + 1, y1, tx + 8, y1), fill=p["night"])  # ok ile pencere birleşsin
+    return (x0 + 1, y0 + bar_h + 1, x1 - 1, y1 - 1)
+
+def castle(img, p, base_y, towers, seed=5, t=0.0):
+    """Şato silueti. towers: (x, genişlik, yükseklik, "spire" | "wall") listesi."""
+    d = ImageDraw.Draw(img)
+    rnd = random.Random(seed)
+    for x, w, h, kind in towers:
+        top = base_y - h
+        d.rectangle((x, top, x + w, base_y), fill=p["bg0"])
+        if kind == "spire":  # sivri çatı, gövdeden 2 px taşar
+            d.polygon([(x - 2, top), (x + w // 2, top - int(w * 1.4)), (x + w + 2, top)], fill=p["bg0"])
+        else:  # mazgal dişleri
+            for mx in range(x, x + w - 1, 6):
+                d.rectangle((mx, top - 3, mx + 2, top), fill=p["bg0"])
+        for wy in range(top + 5, base_y - 4, 9):  # seyrek, ince gotik pencereler
+            for wx in range(x + 4, x + w - 3, 8):
+                if rnd.random() < 0.3 and math.sin(t * 2 + wx + wy) > -0.95:
+                    d.rectangle((wx, wy, wx, wy + 2), fill=p["accent"] if rnd.random() < 0.6 else p["brown"])
+
+def balustrade(img, p, y, h=40):
+    """Taş korkuluk: üst küpeşte, dikmeler, alt kaide. Tuvalin genişliği boyunca uzanır."""
+    W = img.size[0]
+    d = ImageDraw.Draw(img)
+    d.rectangle((0, y, W, y + h), fill=p["bg0"])
+    d.rectangle((0, y, W, y + 5), fill=p["bg2"])
+    d.line((0, y, W, y), fill=p["brown"])
+    d.line((0, y + 6, W, y + 6), fill=p["bg1"])
+    for x in range(4, W, 16):
+        d.rectangle((x, y + 7, x + 7, y + h - 6), fill=p["bg1"])
+        d.rectangle((x - 1, y + h // 2, x + 8, y + h - 10), fill=p["bg2"])  # şişkin orta
+        d.line((x, y + 8, x, y + h - 7), fill=p["mid"])  # ay ışığı alan kenar
+    d.rectangle((0, y + h - 5, W, y + h), fill=p["bg2"])
+    d.line((0, y + h - 5, W, y + h - 5), fill=p["mid"])

@@ -41,6 +41,7 @@ python videos/001_rage_pingpong/video.py              # videoyu render et
 python videos/001_rage_pingpong/video.py --preview    # sadece birkaç kare (PNG)
 python videos/001_rage_pingpong/video.py crt_green    # başka bir paletle
 python tools/styleboard.py                            # paletleri yan yana karşılaştır
+python tools/banner.py                                # YouTube banner'ı
 ```
 
 Paletler: `blood_coal` (varsayılan), `crt_green`, `night_synth`. Çıktılar `output/` klasörüne yazılır.
@@ -55,7 +56,7 @@ engine/    ortak motor
   end_card.py    ortak kapanış ekranı
 fonts/     pixel fontlar ve lisansları
 videos/    her video ayrı klasörde (001_rage_pingpong/video.py)
-tools/     yardımcı araçlar (styleboard.py)
+tools/     yardımcı araçlar (styleboard.py, banner.py)
 docs/      WORKFLOW.md (akış, kurallar, yol haritası), BRAND.md (görsel kimlik)
 output/    render çıktıları (git'e girmez)
 ```
@@ -64,9 +65,8 @@ Yeni bir video için `videos/NNN_name/video.py` açılır ve motordan `from engi
 
 ## Lisans
 
-**Kod MIT lisanslıdır.** Maskot karakteri (`engine/mascot.py` içindeki tasarım ve ifadeleri), Gwynbleiddev adı ve kanal markası MIT kapsamı dışındadır, tüm hakları saklıdır.
-
 - Kod: [MIT](LICENSE)
+- Maskot, Gwynbleiddev adı ve kanal markası MIT kapsamı dışındadır: [TRADEMARK.md](TRADEMARK.md)
 - Fontlar (Pixelify Sans, Press Start 2P, Silkscreen): SIL Open Font License 1.1, ayrıntılar [fonts/OFL.txt](fonts/OFL.txt)
 
 Videolarda adı geçen oyunlar ve markalar sahiplerine aittir. Bu proje onlarla bağlantılı değildir.

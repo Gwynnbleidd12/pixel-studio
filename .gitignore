@@ -3,6 +3,11 @@ output/
 __pycache__/
 *.mp4
 
+# Ses kayıtları
+*.wav
+*.mp3
+videos/*/voice.*
+
 # Kişisel: GitHub'a gitmez
 /PERSONAL.md
 /MANUAL.md

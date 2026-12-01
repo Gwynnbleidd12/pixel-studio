@@ -46,9 +46,10 @@ PALETTES = {
 }
 
 def output_path(filename):
-    """output/ içindeki tam yolu verir, klasör yoksa oluşturur."""
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    return os.path.join(OUTPUT_DIR, filename)
+    """output/ içindeki tam yolu verir (alt klasör olabilir), klasör yoksa oluşturur."""
+    path = os.path.join(OUTPUT_DIR, filename)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    return path
 
 # Maskotun kimlik renkleri: hangi palet seçilirse seçilsin ten, saç ve kumaş aynı kalır.
 # Pelerin, göz ve rozet ise palet rollerinden (main, accent...) gelir.

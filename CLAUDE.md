@@ -16,16 +16,17 @@ Her bilgi gerçek bir kaynağa dayanmalı ve kaynak videonun açıklamasına kon
 engine/    ortak motor: pixelkit.py, props.py, mascot.py, end_card.py
 fonts/     pixel fontlar
 videos/    her video ayrı klasörde: 001_rage_pingpong/video.py, 002_...
-tools/     yardımcı araçlar: styleboard.py
+tools/     yardımcı araçlar: styleboard.py, banner.py
 docs/      WORKFLOW.md (kurallar, akış, yol haritası), BRAND.md (görsel kimlik)
 output/    tüm render çıktıları (.gitignore'da, GitHub'a gitmez)
 ```
 - `engine/pixelkit.py`: paletler, pixel font çizimi (Türkçe karakterler için latin + latin-ext fontlarından glif seçer), dither, vignette, upscale, CRT bitişi, pixel_wipe geçişi, `output_path()`
-- `engine/props.py`: tekrar kullanılan objeler (CRT monitör, şehir siluyeti, ay, yıldızlar, pinpon masası, raket, top)
+- `engine/props.py`: tekrar kullanılan objeler (CRT monitör, şehir siluyeti, ay, yıldızlar, pinpon masası, raket, top, Y2K penceresi, şato, korkuluk)
 - `engine/mascot.py`: maskot sprite'ı (48x56, idle/talk/blink/smirk). `draw_mascot(img, p, x, y, expression, scale)`; renkler palet rollerinden gelir
 - `engine/end_card.py`: her videonun ortak kapanış ekranı (maskot + kanal adı + veda)
 - `videos/001_rage_pingpong/video.py`: 14 sn'lik 9:16 test Short'u. Kullanım: `python videos/001_rage_pingpong/video.py [palette]`, kareleri önizlemek için `--preview`
 - `tools/styleboard.py`: aynı sahneyi tüm paletlerde çizer → `output/styleboard.png`
+- `tools/banner.py`: YouTube banner'ı ve güvenli alan kontrolü → `output/branding/`
 - Paletler: `blood_coal` (varsayılan), `crt_green`, `night_synth`
 - Yeni video: `videos/NNN_isim/video.py` aç, dosyanın başında proje kökünü `sys.path`'e ekleyip `from engine.props import *` yap (001'deki gibi). Çıktıları her zaman `output_path(...)` ile yaz. Birden çok videoda işe yarayacak objeyi `engine/` içine koy.
 - İsimlendirme: dosya, klasör, fonksiyon, değişken ve palet isimleri İngilizce. Yorumlar ve ekrandaki metinler Türkçe.
