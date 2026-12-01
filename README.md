@@ -64,6 +64,8 @@ Yeni bir video için `videos/NNN_name/video.py` açılır ve motordan `from engi
 
 ## Lisans
 
+**Kod MIT lisanslıdır.** Maskot karakteri (`engine/mascot.py` içindeki tasarım ve ifadeleri), Gwynbleiddev adı ve kanal markası MIT kapsamı dışındadır, tüm hakları saklıdır.
+
 - Kod: [MIT](LICENSE)
 - Fontlar (Pixelify Sans, Press Start 2P, Silkscreen): SIL Open Font License 1.1, ayrıntılar [fonts/OFL.txt](fonts/OFL.txt)
 

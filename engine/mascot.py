@@ -1,3 +1,6 @@
+# Kod MIT lisanslıdır. Maskot karakteri (engine/mascot.py içindeki tasarım ve
+# ifadeleri), Gwynbleiddev adı ve kanal markası MIT kapsamı dışındadır, tüm
+# hakları saklıdır.
 """Maskot sprite'ı v3 (48x56, önden görünüm). Kurallar: docs/BRAND.md.
 
 Renkler palet rollerinden gelir (p = pal("blood_coal") gibi). Kullanım:
