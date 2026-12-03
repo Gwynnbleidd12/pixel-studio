@@ -13,6 +13,7 @@ W, H = 48, 56
 
 
 def base(p, mouth="closed", blink=False, cape=0):
+    """Büst sprite'ı: gövde, yaka, baş katmanı, rozet."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     # cloak body
@@ -23,12 +24,28 @@ def base(p, mouth="closed", blink=False, cape=0):
     # tunic V
     d.polygon([(17, 40), (31, 40), (27, 56), (21, 56)], fill=p["cloth"])
     d.line([(24, 43), (24, 56)], fill=p["cloth_hi"])
-    # high collar (behind head)
-    d.polygon([(10, 44), (5, 21), (9, 24), (17, 37)], fill=p["main"])
-    d.polygon([(38, 44), (43, 21), (39, 24), (31, 37)], fill=p["main"])
-    d.polygon([(9, 40), (6, 25), (14, 36)], fill=p["main_dk"])
-    d.polygon([(39, 40), (42, 25), (34, 36)], fill=p["main_dk"])
-    d.line([(5, 21), (9, 38)], fill=p["main2"])
+    collar(d, p)
+    layer = head(p, mouth, blink)
+    img.paste(layer, (0, 0), layer)
+    cursor_pin(img, p, 6, 46)
+    return outline(img, p)
+
+
+def collar(d, p, ox=0, oy=0):
+    """Yüksek, sivri yaka (başın arkasında kalır). ox, oy: büst koordinatlarına kayma."""
+    o = lambda pts: [(x + ox, y + oy) for x, y in pts]
+    d.polygon(o([(10, 44), (5, 21), (9, 24), (17, 37)]), fill=p["main"])
+    d.polygon(o([(38, 44), (43, 21), (39, 24), (31, 37)]), fill=p["main"])
+    d.polygon(o([(9, 40), (6, 25), (14, 36)]), fill=p["main_dk"])
+    d.polygon(o([(39, 40), (42, 25), (34, 36)]), fill=p["main_dk"])
+    d.line(o([(5, 21), (9, 38)]), fill=p["main2"])
+
+
+def head(p, mouth="closed", blink=False, gaze="ahead"):
+    """Baş katmanı (48x56, şeffaf): kulaklar, saç, boyun, yüz, ifade, öndeki saç tutamları.
+    Büst ve tam boy karakter aynı katmanı kullanır, bu yüzden yüz ve saç her yerde birebir aynıdır."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
     # ears FIRST, so the hair covers them and only the tips poke out
     d.polygon([(17, 20), (9, 12), (12, 19), (17, 23)], fill=p["skin"])
     d.polygon([(30, 20), (38, 12), (35, 19), (30, 23)], fill=p["skin_sh"])
@@ -60,6 +77,11 @@ def base(p, mouth="closed", blink=False, cape=0):
     if blink:
         d.line([(18, 25), (21, 25)], fill=p["lid"])
         d.line([(26, 25), (29, 25)], fill=p["lid"])
+    elif gaze == "down":   # aşağı bakış: kapaklar yarı inik, iris bir piksel aşağıda
+        for x0 in (18, 26):
+            d.line([(x0, 25), (x0 + 3, 25)], fill=p["lid"])
+            d.rectangle((x0 + 1, 26, x0 + 2, 26), fill=p["accent"])
+            d.point((x0, 26), fill=p["lid"]); d.point((x0 + 3, 26), fill=p["skin_sh"])
     else:
         for x0 in (18, 26):
             d.line([(x0, 24), (x0 + 3, 24)], fill=p["lid"])
@@ -79,13 +101,18 @@ def base(p, mouth="closed", blink=False, cape=0):
     d.polygon([(13, 25), (17, 27), (18, 45), (15, 49), (13, 43)], fill=p["hair"])
     d.polygon([(34, 25), (30, 27), (29, 45), (32, 49), (34, 43)], fill=p["hair"])
     d.line([(15, 31), (16, 43)], fill=p["hair_hi"]); d.line([(32, 31), (31, 43)], fill=p["hair_hi"])
-    # cursor pin on the cloak (signature)
-    cur = ["X....", "XX...", "XOX..", "XOOX.", "XOOOX", "XOXXX", "XX..."]
-    for yy, row in enumerate(cur):
+    return img
+
+
+CURSOR = ["X....", "XX...", "XOX..", "XOOX.", "XOOOX", "XOXXX", "XX..."]
+
+
+def cursor_pin(img, p, x, y):
+    """Pelerindeki amber cursor rozeti (maskotun imzası). (x, y): sol üst köşe."""
+    for yy, row in enumerate(CURSOR):
         for xx, ch in enumerate(row):
-            if ch == "X": img.putpixel((6 + xx, 46 + yy), p["bg0"] + (255,))
-            if ch == "O": img.putpixel((6 + xx, 46 + yy), p["accent"] + (255,))
-    return outline(img, p)
+            if ch == "X": img.putpixel((x + xx, y + yy), p["bg0"] + (255,))
+            if ch == "O": img.putpixel((x + xx, y + yy), p["accent"] + (255,))
 
 
 def outline(img, p):
