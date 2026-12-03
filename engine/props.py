@@ -170,3 +170,123 @@ def balustrade(img, p, y, h=40):
         d.line((x, y + 8, x, y + h - 7), fill=p["mid"])  # ay ışığı alan kenar
     d.rectangle((0, y + h - 5, W, y + h), fill=p["bg2"])
     d.line((0, y + h - 5, W, y + h - 5), fill=p["mid"])
+
+# ---------------------------------------------------------------- KALP, ÇİÇEK, TAÇ YAPRAĞI
+# Küçük boyutlarda denklem birkaç pikselde şekli bozar; orada elle çizilmiş kalpler kullanılır.
+_SMALL_HEARTS = {
+    2: ["X.X", "XXX", ".X."],
+    3: ["XX.XX", "XXXXX", ".XXX.", "..X.."],
+    4: [".XX.XX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."],
+}
+
+def heart_pulse(t, bpm=70):
+    """Kalp atışı: 0..1 arası 'güm-güm'. Her vuruşta biri güçlü, biri zayıf iki tepe."""
+    ph = (t * bpm / 60) % 1
+    bump = lambda c, w: math.exp(-((ph - c) / w) ** 2)
+    return min(1.0, bump(0.06, 0.05) + 0.6 * bump(0.24, 0.05))
+
+def heart(img, p, cx, cy, r, fill="main2", shade="main", shine="moon", outline="bg0"):
+    """(cx, cy) merkezli pixel kalp; r yarıçap gibi düşünülebilir (genişlik yaklaşık 2.3 * r).
+    r <= 4 ise elle çizilmiş küçük kalp, büyükse kalp eğrisi (x²+y²-1)³ - x²y³ <= 0 kullanılır."""
+    r = int(round(r))
+    if r <= 0:
+        return
+    if r in _SMALL_HEARTS or r < 2:
+        rows = _SMALL_HEARTS[max(2, r)]
+        x0, y0 = cx - len(rows[0]) // 2, cy - len(rows) // 2
+        px, (W, H) = img.load(), img.size
+        for j, row in enumerate(rows):
+            for i, c in enumerate(row):
+                if c == "X" and 0 <= x0 + i < W and 0 <= y0 + j < H:
+                    px[x0 + i, y0 + j] = p[fill]
+        return
+    n = int(r * 1.4) + 3
+    yy, xx = np.mgrid[-n:n + 1, -n:n + 1]
+    u = (xx + 0.5) / r
+    v = -(yy + 0.5) / r + 0.12  # eğriyi dikeyde ortala
+    inside = (u * u + v * v - 1) ** 3 - u * u * v ** 3 <= 0
+    pad = np.pad(inside, 1)
+    ring = (pad[:-2, 1:-1] | pad[2:, 1:-1] | pad[1:-1, :-2] | pad[1:-1, 2:]) & ~inside
+    lower_right = inside & (u - v > 0.95)
+    spot = inside & ((u + 0.5) ** 2 + (v - 0.62) ** 2 < 0.05)
+    px, (W, H) = img.load(), img.size
+    for mask, role in ((ring, outline), (inside, fill), (lower_right, shade), (spot, shine)):
+        if role is None:
+            continue
+        for j, i in zip(*np.nonzero(mask)):
+            x, y = cx + i - n, cy + j - n
+            if 0 <= x < W and 0 <= y < H:
+                px[x, y] = p[role]
+
+def flower(img, p, x, base_y, h, grow, kind="rose", lean=0.0, stem="brown", leaf="brown"):
+    """Büyüyen çiçek. grow 0->0.6: sap uzar (yapraklar çıkar), 0.55->1: tomurcuk açar.
+    kind: "rose" ya da "tulip". lean: sapın eğilme yönü ve miktarı (-1..1). Çiçeğin tepesini döndürür."""
+    clamp = lambda k: max(0.0, min(1.0, k))
+    stem_k, bloom = clamp(grow / 0.6), clamp((grow - 0.55) / 0.45)
+    length = int(h * stem_k)
+    if length <= 0:
+        return None
+    px, (W, H) = img.load(), img.size
+    def put(xx, yy, role):
+        if 0 <= xx < W and 0 <= yy < H:
+            px[xx, yy] = p[role]
+    sx = lambda i: x + int(round(lean * 6 * (i / h) ** 2))  # sap yukarı doğru hafifçe kavislenir
+    pts = [(sx(i), base_y - i) for i in range(length)]
+    ImageDraw.Draw(img).line(pts, fill=p[stem])  # line, kavisteki kaymalarda boşluk bırakmaz
+    for frac, side in ((0.3, -1), (0.55, 1)):  # yapraklar sap o yüksekliğe gelince çıkar
+        i = int(h * frac)
+        if length > i + 2:
+            lx, ly = sx(i), base_y - i
+            for dx, dy in ((1, 0), (2, -1), (3, -1), (4, -2), (2, 0), (3, 0)):
+                put(lx + side * dx, ly + dy, leaf)
+    tx, ty = sx(length - 1), base_y - length + 1
+    if bloom <= 0:
+        if stem_k > 0.85:  # kapalı tomurcuk
+            put(tx, ty - 1, "main")
+        return (tx, ty)
+    d = ImageDraw.Draw(img)
+    if kind == "rose":
+        rr = 1 + int(round(4 * bloom))
+        cy = ty - rr
+        d.ellipse((tx - rr, cy - rr, tx + rr, cy + rr), fill=p["main"], outline=p["main_dk"])
+        if rr >= 2:  # iç içe petal halkaları: dış şarap, iç pembe, ortada koyu göbek
+            d.ellipse((tx - rr + 1, cy - rr + 1, tx + rr - 1, cy + rr - 2), fill=p["main2"])
+        if rr >= 4:
+            d.arc((tx - rr + 2, cy - rr + 2, tx + rr - 2, cy + rr - 3), 200, 520, fill=p["main"])
+            put(tx + 1, cy - 1, "main_dk")
+        put(tx, cy - (rr >= 3), "main_dk")
+        if rr >= 3:
+            put(tx - rr + 1, cy - 1, "moon"); put(tx - rr + 2, cy - 2, "moon")
+        return (tx, cy)
+    tw, th = 1 + int(round(2 * bloom)), 2 + int(round(4 * bloom))
+    d.rectangle((tx - tw, ty - th, tx + tw, ty - 1), fill=p["main2"])
+    put(tx - tw, ty - 1, "main"); put(tx + tw, ty - 1, "main")  # yuvarlak dip
+    spread = int(round(bloom))
+    for dx in (-tw - spread, 0, tw + spread):  # üç petal ucu, açıldıkça dışa döner
+        put(tx + dx, ty - th - 1, "main2")
+    for yy in range(ty - th, ty - 1):  # petaller arası gölge
+        put(tx, yy, "main")
+    put(tx - tw, ty - th, "moon")
+    return (tx, ty - th)
+
+def petals(img, p, t, seed=0, n=24, area=None, fall=14, drift=6, density=1.0,
+           colors=("main2", "moon")):
+    """Süzülen taç yaprakları. Konum zamanın fonksiyonu (rastgele değil): aynı t aynı kareyi verir.
+    density 0..1: yaprakların ne kadarı görünsün (sahneye yavaşça girmek için)."""
+    W, H = img.size
+    x0, y0, x1, y1 = area or (0, 0, W, H)
+    rnd = random.Random(seed)
+    px = img.load()
+    for i in range(n):
+        bx, by = rnd.uniform(0, x1 - x0), rnd.uniform(0, y1 - y0)
+        speed, ph, fr = fall * rnd.uniform(0.6, 1.4), rnd.uniform(0, 6.28), rnd.uniform(0.8, 1.6)
+        if i >= n * density:
+            continue
+        x = x0 + int(bx + drift * math.sin(t * fr + ph)) % (x1 - x0)
+        y = y0 + int(by + speed * t) % (y1 - y0)
+        spin = math.sin(t * fr * 2 + ph)  # dönerken yatay, dikey ya da yandan (tek piksel) görünür
+        cells = [(0, 0), (1, 0)] if spin > 0.3 else ([(0, 0), (0, 1)] if spin < -0.3 else [(0, 0)])
+        col = p[colors[i % len(colors)]]
+        for dx, dy in cells:
+            if 0 <= x + dx < W and 0 <= y + dy < H:
+                px[x + dx, y + dy] = col

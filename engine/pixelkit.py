@@ -43,6 +43,14 @@ PALETTES = {
         "light": "#e8f1ff", "accent": "#35d0e0", "glow": "#fff3c4",
         "main_dk": "#721d45", "night": "#12184a", "moon": "#a9bdf0",
     },
+    "rose": {  # blood_coal'ın romantik kardeşi: gece moru, şarap, gül pembesi, altın
+        "name": "D · Rose",
+        "bg0": "#0c0610", "bg1": "#170c1d", "bg2": "#26132e",
+        "mid": "#3d1d47", "brown": "#6b3a5c",
+        "main": "#8e1f3f", "main2": "#e0638a",
+        "light": "#fbeee4", "accent": "#e9b44c", "glow": "#fff2cf",
+        "main_dk": "#4f0f26", "night": "#1c0f2e", "moon": "#f7b9cc",
+    },
 }
 
 def output_path(filename):
