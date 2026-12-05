@@ -20,6 +20,18 @@ KULLANIM
 
   İç içe çağrılar (hud_badge -> draw_text) tek kayıt olur: en dıştaki ad yazılır.
   overlay(img): önizleme için güvenli kutuyu ve kapalı alanları gösterir (final render'a girmez).
+
+İKİ KONTROL (check)
+  a) güvenli kutunun dışına taşan öğe
+  b) iki yazı/HUD öğesinin çakışması ya da aralarında MIN_GAP (4) pikselden az boşluk
+  Filigran (EXEMPT adları) ikisinden de muaftır: en altta, arayüzün altında kalabilir.
+
+YERLEŞİM BANTLARI (video 003'ten itibaren; use_layout("v2") ile açılır)
+  TOP_BAND    y 68-130   hud_badge (sol üst) + yazı kutusu (altında)
+  MID_BAND    y 130-275  sahne öğeleri, şemalar, budget_bar, oklar, etiketler
+  BOTTOM_BAND y 280-312  chapter_tag (sol), fps_counter (sağ, x <= 240)
+  layout "v1" (varsayılan): eski videoların konumları, hiçbir şey değişmez.
+  layout "v2": props'taki HUD fonksiyonları xy verilmezse konumu bantlardan alır.
 """
 import functools
 import numpy as np
@@ -28,9 +40,53 @@ from PIL import Image, ImageDraw
 SAFE = (17, 68, 240, 312)          # x0, y0, x1, y1 (270x480 tuvalde, sınırlar dahil)
 SAFE_1080 = {"top": 270, "bottom": 670, "left": 65, "right": 120}
 
+TOP_BAND = (17, 68, 240, 130)
+MID_BAND = (17, 130, 240, 275)
+BOTTOM_BAND = (17, 280, 240, 312)
+BANDS = {"top": TOP_BAND, "mid": MID_BAND, "bottom": BOTTOM_BAND}
+MIN_GAP = 4                               # iki yazı/HUD öğesi arasında en az boşluk (tuval pikseli)
+EXEMPT = {"filigran", "watermark"}        # kontrolden muaf (arayüzün altında kalabilir)
+HUD_H = 21                                # props.HUD_H ile aynı (çip yüksekliği)
+
+_layout = "v1"
+
+
+def use_layout(name):
+    """'v1' = eski konumlar (belirtmeyen her video), 'v2' = bant düzeni (003'ten itibaren)."""
+    global _layout
+    assert name in ("v1", "v2"), name
+    _layout = name
+
+
+def layout():
+    return _layout
+
+
+def default_xy(kind, w=0):
+    """v2 düzeninde HUD öğelerinin varsayılan sol üst köşesi. w: öğenin genişliği
+    (sağa yaslananlar için). v1'de None döner: fonksiyon kendi eski varsayılanını kullanır."""
+    if _layout != "v2":
+        return None
+    x0, y0, x1, y1 = SAFE
+    return {
+        "hud_badge": (x0, TOP_BAND[1]),
+        "chapter_tag": (x0, BOTTOM_BAND[3] - HUD_H - 1),          # alt çizgisiyle birlikte 312'de biter
+        "fps_counter": (x1 - w, BOTTOM_BAND[3] - HUD_H + 1),
+        "budget_bar": (x0 + 1, MID_BAND[1] + 22),                  # üstteki "temsili" notu bandın içinde
+        "textbox": (x0 + 1, TOP_BAND[1] + HUD_H + MIN_GAP + 1),
+    }[kind]
+
+
+def textbox_rect(lines=2, bar_h=9, line_h=18, pad=6):
+    """v2 düzeninde yazı kutusu (y2k_window kutusu). Rozetin altından başlar; satır
+    sayısına göre uzar. 1 satır TOP_BAND'e sığar, 2+ satır MID_BAND'in üstüne taşar
+    (o durumda sahne öğeleri kutunun altından başlamalı)."""
+    x, y = default_xy("textbox") if _layout == "v2" else (SAFE[0] + 1, TOP_BAND[1] + HUD_H + MIN_GAP + 1)
+    return (x, y, SAFE[2] - 1, y + bar_h + pad + lines * line_h)
+
 _frame = None      # şu an kaydedilen kare (None = kayıt kapalı)
 _depth = 0         # iç içe çağrı derinliği
-_records = []      # (kare, ad, (x0, y0, x1, y1))
+_records = []      # (kare, ad, (x0, y0, x1, y1), maske): maske = kutu içinde değişen pikseller (ya da None)
 
 
 def is_inside(rect, safe=SAFE):
@@ -53,18 +109,25 @@ def reset():
     _records.clear()
 
 
-def report(name, rect):
-    """Elle kayıt: dikdörtgeni bilinen bir öğe için (ör. yeni resim döndüren fonksiyonlar)."""
+def report(name, rect, mask=None):
+    """Elle kayıt: dikdörtgeni bilinen bir öğe için (ör. yeni resim döndüren fonksiyonlar).
+    mask: kutu boyutunda bool dizi (çizilen pikseller); yoksa kutunun tamamı sayılır."""
     if _frame is not None:
-        _records.append((_frame, name, tuple(int(v) for v in rect)))
+        _records.append((_frame, name, tuple(int(v) for v in rect), mask))
 
 
-def _bbox(before, after):
+def _diff_box(before, after):
+    """Değişen piksellerin kutusu ve kutu içindeki maskesi; değişiklik yoksa (None, None)."""
     diff = np.any(before != after, axis=-1)
     ys, xs = np.nonzero(diff)
     if len(xs) == 0:
-        return None
-    return int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
+        return None, None
+    box = (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
+    return box, diff[box[1]:box[3] + 1, box[0]:box[2] + 1]
+
+
+def _bbox(before, after):
+    return _diff_box(before, after)[0]
 
 
 def tracked(name):
@@ -86,16 +149,70 @@ def tracked(name):
                 out = fn(img, *args, **kwargs)
             finally:
                 _depth -= 1
-            box = _bbox(before, np.array(img))
+            box, mask = _diff_box(before, np.array(img))
             if box is not None:
-                _records.append((_frame, name, box))
+                _records.append((_frame, name, box, mask))
             return out
         return wrapper
     return deco
 
 
 def violations(safe=SAFE):
-    return [r for r in _records if not is_inside(r[2], safe)]
+    """Güvenli kutunun dışına taşan kayıtlar (muaf adlar hariç)."""
+    return [r[:3] for r in _records if r[1] not in EXEMPT and not is_inside(r[2], safe)]
+
+
+def gap(a, b):
+    """İki dikdörtgen arasındaki boşluk (piksel). Kesişiyorlarsa -1, değiyorlarsa 0."""
+    dx = max(b[0] - a[2] - 1, a[0] - b[2] - 1)
+    dy = max(b[1] - a[3] - 1, a[1] - b[3] - 1)
+    if dx < 0 and dy < 0:
+        return -1
+    return max(dx, dy)
+
+
+def _pixel_gap(a, b, min_gap):
+    """İki kaydın ÇİZİLEN pikselleri arasındaki boşluk (Chebyshev). Kutular kaba kalır:
+    sağ üstte küçük notu olan bir çubuğun kutusu, soldaki etiketi de içine alır. Burada
+    A'nın maskesi 1'er piksel büyütülür; B'ye ilk değdiği adım boşluğu verir.
+    -1 = çakışıyor, 0 = değiyor, k = arada k piksel. min_gap ya da üstü: yeterince uzak."""
+    (ba, ma), (bb, mb) = a, b
+    x0, y0 = min(ba[0], bb[0]) - min_gap, min(ba[1], bb[1]) - min_gap
+    x1, y1 = max(ba[2], bb[2]) + min_gap, max(ba[3], bb[3]) + min_gap
+    A = np.zeros((y1 - y0 + 1, x1 - x0 + 1), bool)
+    B = np.zeros_like(A)
+    A[ba[1] - y0:ba[3] - y0 + 1, ba[0] - x0:ba[2] - x0 + 1] = True if ma is None else ma
+    B[bb[1] - y0:bb[3] - y0 + 1, bb[0] - x0:bb[2] - x0 + 1] = True if mb is None else mb
+    for r_ in range(min_gap + 1):
+        if r_:
+            g = A.copy()          # 1 piksel büyüt (8 komşu)
+            g[1:] |= A[:-1]; g[:-1] |= A[1:]
+            g[:, 1:] |= g[:, :-1].copy(); g[:, :-1] |= g[:, 1:].copy()
+            A = g
+        if np.any(A & B):
+            return r_ - 1
+    return min_gap
+
+
+def collisions(min_gap=MIN_GAP):
+    """Aynı karede çakışan ya da min_gap'ten yakın öğe çiftleri: (kare, ad1, ad2, boşluk).
+    Önce kutular karşılaştırılır (hızlı); yakın olanlarda çizilen pikseller ölçülür."""
+    by_frame = {}
+    for f, name, box, mask in _records:
+        if name not in EXEMPT:
+            by_frame.setdefault(f, []).append((name, box, mask))
+    out = []
+    for f, items in by_frame.items():
+        for i in range(len(items)):
+            for j in range(i + 1, len(items)):
+                (n1, b1, m1), (n2, b2, m2) = items[i], items[j]
+                if gap(b1, b2) >= min_gap:
+                    continue
+                g = _pixel_gap((b1, m1), (b2, m2), min_gap)
+                if g < min_gap:
+                    a_, b_ = sorted((n1, n2))
+                    out.append((f, a_, b_, g))
+    return out
 
 
 def _ranges(frames):
@@ -108,29 +225,40 @@ def _ranges(frames):
     return ", ".join(out)
 
 
-def check(strict=False, safe=SAFE, fps=None):
-    """Kutunun dışına taşan her öğe için UYARI yazar (öğe adı, kareler, en geniş taşma).
-    strict=True: uyarı varsa hata verir (RuntimeError). Uyarı sayısını döndürür."""
-    bad = violations(safe)
-    by_name = {}
-    for f, name, (x0, y0, x1, y1) in bad:
-        e = by_name.setdefault(name, {"frames": [], "box": [x0, y0, x1, y1]})
+def check(strict=False, safe=SAFE, fps=None, min_gap=MIN_GAP, quiet=False):
+    """İki tür UYARI yazar: (a) güvenli kutunun dışına taşan öğe, (b) çakışan ya da
+    min_gap'ten yakın öğe çifti. Kare aralıkları ve en geniş kutu / en küçük boşlukla.
+    strict=True: uyarı varsa hata verir (RuntimeError). Döndürür: (taşan, çakışan) listeleri."""
+    out_items = {}
+    for f, name, (x0, y0, x1, y1) in violations(safe):
+        e = out_items.setdefault(name, {"frames": [], "box": [x0, y0, x1, y1]})
         e["frames"].append(f)
         b = e["box"]
         e["box"] = [min(b[0], x0), min(b[1], y0), max(b[2], x1), max(b[3], y1)]
-    for name, e in by_name.items():
-        x0, y0, x1, y1 = e["box"]
-        print(f"UYARI güvenli alan: '{name}' kare {_ranges(e['frames'])} "
-              f"-> kutu ({x0}, {y0}, {x1}, {y1}), güvenli {safe}")
-    if not bad:
-        print(f"güvenli alan: {len(_records)} kayıt, taşma yok")
-    if strict and bad:
-        raise RuntimeError(f"--strict-safe: {len(by_name)} öğe güvenli alanın dışında")
-    return len(by_name)
+    pairs = {}
+    for f, n1, n2, g in collisions(min_gap):
+        e = pairs.setdefault((n1, n2), {"frames": [], "gap": g})
+        e["frames"].append(f)
+        e["gap"] = min(e["gap"], g)
+    if not quiet:
+        for name, e in out_items.items():
+            x0, y0, x1, y1 = e["box"]
+            print(f"UYARI güvenli alan: '{name}' kare {_ranges(e['frames'])} "
+                  f"-> kutu ({x0}, {y0}, {x1}, {y1}), güvenli {safe}")
+        for (n1, n2), e in pairs.items():
+            what = "çakışıyor" if e["gap"] < 0 else f"arası {e['gap']} px (< {min_gap})"
+            print(f"UYARI yerleşim: '{n1}' ile '{n2}' {what}, kare {_ranges(e['frames'])}")
+        if not out_items and not pairs:
+            print(f"güvenli alan: {len(_records)} kayıt, taşma ve çakışma yok")
+    if strict and (out_items or pairs):
+        raise RuntimeError(f"--strict-safe: {len(out_items)} öğe güvenli alanın dışında, "
+                           f"{len(pairs)} çift çakışıyor ya da çok yakın")
+    return out_items, pairs
 
 
-def overlay(img, safe=SAFE, line=(255, 255, 255), shade=0.55):
+def overlay(img, safe=SAFE, line=(255, 255, 255), shade=0.55, bands=None):
     """Önizleme kopyası: kapalı alanlar yarı saydam koyu bant, güvenli kutu ince çizgi.
+    bands=True (v2 düzeninde varsayılan): bant sınırları da kesikli çizgiyle.
     Sadece kontrol içindir; final render'a girmez (palet dışı renk kullanır)."""
     arr = np.array(img.convert("RGB")).astype(np.float32)
     H, W = arr.shape[:2]
@@ -138,5 +266,11 @@ def overlay(img, safe=SAFE, line=(255, 255, 255), shade=0.55):
     mask[safe[1]:safe[3] + 1, safe[0]:safe[2] + 1] = False
     arr[mask] *= (1 - shade)
     out = Image.fromarray(arr.astype(np.uint8))
-    ImageDraw.Draw(out).rectangle((safe[0] - 1, safe[1] - 1, safe[2] + 1, safe[3] + 1), outline=line)
+    d = ImageDraw.Draw(out)
+    d.rectangle((safe[0] - 1, safe[1] - 1, safe[2] + 1, safe[3] + 1), outline=line)
+    if bands if bands is not None else _layout == "v2":
+        for y in sorted({TOP_BAND[3], MID_BAND[3], BOTTOM_BAND[1]}):
+            for x in range(safe[0], safe[2] + 1, 4):
+                d.point((x, y), fill=line)
+                d.point((x + 1, y), fill=line)
     return out

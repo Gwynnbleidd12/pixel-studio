@@ -69,6 +69,39 @@ def video002_main():
     return [h(mod["frame"](off + i).tobytes()) for i in range(mod["TOTAL"])]
 
 
+def video002_full(layout):
+    """Video 002'nin bütün kareleri (intro + ana + outro), verilen yerleşimle.
+    'safe' = v3 (güvenli alan), 'v2' = yayınlanmış v2."""
+    old_argv = sys.argv
+    sys.argv = ["video.py", "--none", "--layout", layout]
+    try:
+        mod = runpy.run_path(str(ROOT / "videos/002_frame_budget/video.py"), run_name="regression")
+    finally:
+        sys.argv = old_argv
+    return [h(mod["frame"](i).tobytes()) for i in range(mod["FULL"])]
+
+
+def layout_v2_demo():
+    """Bant düzeninin (safe_zone.use_layout("v2")) varsayılan HUD konumları. Ayrıca bu
+    sahnenin güvenli alan kontrolünden (taşma + çakışma) temiz geçtiğini doğrular."""
+    from engine.props import pal, hud_badge, y2k_window, draw_text, budget_bar, chapter_tag, fps_counter
+    from engine import safe_zone as sz
+    from PIL import Image
+    p = pal("blood_coal")
+    sz.use_layout("v2")
+    img = Image.new("RGB", (270, 480), p["night"])
+    sz.reset(); sz.begin_frame(0)
+    hud_badge(img, p, "720 KAT YAVAŞ", "pause")
+    ix0, iy0, _, _ = y2k_window(img, p, sz.textbox_rect(1))
+    draw_text(img, (ix0 + 6, iy0 + 1), "Hangi tuşa basıldı?", p["light"], "title", 16)
+    budget_bar(img, p, [(4, "moon"), (6, "accent")], max_ms=22)
+    chapter_tag(img, p, 1, "GİRDİ")
+    fps_counter(img, p, 60)
+    sz.end_frame()
+    sz.check(strict=True, quiet=True)
+    return [h(img.tobytes())]
+
+
 def end_card_outro():
     """engine/end_card.outro_window (3 ifade) ve sfx.chime."""
     from engine.end_card import outro_window
@@ -87,6 +120,9 @@ CHECKS["banner"] = banner_image
 CHECKS["styleboard"] = styleboard_panels
 CHECKS["video002_main"] = video002_main
 CHECKS["end_card_outro"] = end_card_outro
+CHECKS["layout_v2_demo"] = layout_v2_demo
+CHECKS["video002_v2"] = lambda: video002_full("v2")
+CHECKS["video002_v3"] = lambda: video002_full("safe")
 if (ROOT / "tools" / "audio_demo.py").exists():
     CHECKS["audio_demo"] = audio_demo
 

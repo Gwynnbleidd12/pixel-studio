@@ -1,6 +1,7 @@
 """Sahnelerde tekrar kullanılan pixel objeler. Hepsi paletteki rol isimleriyle boyanır."""
 from .pixelkit import *
 import random
+from . import safe_zone
 
 def stars(img, p, seed=1, n=60, area=None, t=0.0):
     W, H = img.size
@@ -354,10 +355,11 @@ def _icon(img, p, kind, x, y, role="accent"):
     return 0
 
 @tracked("hud_badge")
-def hud_badge(img, p, text, icon="play", xy=(6, 6)):
+def hud_badge(img, p, text, icon="play", xy=None):
     """Sol üst rozet: '▶ GERÇEK HIZ', '❚❚ 720 KAT YAVAŞ'. icon: play/pause/ff/rec ya da
-    ▶/❚❚/▶▶/● sembolü ya da None. Kutuyu döndürür."""
-    x, y = xy
+    ▶/❚❚/▶▶/● sembolü ya da None. Kutuyu döndürür.
+    xy verilmezse: v1 (6, 6), v2 düzeni (safe_zone.use_layout) TOP_BAND'in sol üstü."""
+    x, y = xy or safe_zone.default_xy("hud_badge") or (6, 6)
     probe = Image.new("RGB", (16, 16))
     lead = _icon(probe, p, icon, 0, 0) + 4 if icon else 0
     box = _chip(img, p, x, y, text, "light", "bg0", "main", pad=5, lead=lead)
@@ -370,7 +372,7 @@ def hud_badge(img, p, text, icon="play", xy=(6, 6)):
 def chapter_tag(img, p, number, text, xy=None):
     """Sol alt bölüm etiketi: bordo kutuda '01', yanında bölüm adı, altında amber çizgi."""
     W, H = img.size
-    x, y = xy or (6, H - 6 - HUD_H - 2)
+    x, y = xy or safe_zone.default_xy("chapter_tag") or (6, H - 6 - HUD_H - 2)
     num = f"{number:02d}" if isinstance(number, int) else str(number)
     nb = _chip(img, p, x, y, num, "light", "main", "bg0", pad=4)
     tb = _chip(img, p, nb[2] + 1, y, text, "light", "bg0", "bg0", pad=5)
@@ -378,13 +380,16 @@ def chapter_tag(img, p, number, text, xy=None):
     return (nb[0], y, tb[2], y + HUD_H + 1)
 
 @tracked("budget_bar")
-def budget_bar(img, p, segments, max_ms=33.4, overflow=True, xy=(16, 200), w=238,
+def budget_bar(img, p, segments, max_ms=33.4, overflow=True, xy=None, w=None,
                budget_ms=16.7, tag="temsili", h=10):
     """Kare süresi çubuğu. segments: [(ms, rol)] ya da [(ms, rol, ad)] (ad çizilmez, okunurluk
     için listede durabilir). Çubuk 0..max_ms aralığını w piksele yayar; budget_ms çizgisi
     (16,7 ms = saniyede 60 kare) işaretlenir. overflow=True: çizgiyi aşan kısım bordo (main2).
-    tag: sağ üste küçük not ('temsili' = gerçek ölçüm değil); None ise yazılmaz."""
-    x, y = xy
+    tag: sağ üste küçük not ('temsili' = gerçek ölçüm değil); None ise yazılmaz.
+    xy/w verilmezse: v1 (16, 200) ve 238; v2 düzeni MID_BAND'in üstü, güvenli kutu genişliği."""
+    v2 = safe_zone.layout() == "v2"
+    x, y = xy or safe_zone.default_xy("budget_bar") or (16, 200)
+    w = w or ((safe_zone.SAFE[2] - safe_zone.SAFE[0] - 2) if v2 else 238)
     d = ImageDraw.Draw(img)
     scale = w / max_ms
     bx = x + round(budget_ms * scale)
@@ -589,6 +594,6 @@ def fps_counter(img, p, value, xy=None, warn=30):
     W, H = img.size
     text = f"{int(round(value))} FPS"
     w = text_width(text, "title", 16) + 8
-    x, y = xy or (W - 6 - w, H - 6 - HUD_H)
+    x, y = xy or safe_zone.default_xy("fps_counter", w) or (W - 6 - w, H - 6 - HUD_H)
     low = value < warn
     return _chip(img, p, x, y, text, "main2" if low else "accent", "bg0", "main2" if low else "mid", pad=4)

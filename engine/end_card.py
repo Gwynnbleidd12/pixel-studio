@@ -72,9 +72,9 @@ def outro_window(title, subtitle, mascot_expression="smirk", p=None, size=(270, 
     finally:
         safe_zone._depth -= 1
     if before is not None:   # güvenli alan kaydı: pencere + maskot + alt yazının kutusu
-        box_ = safe_zone._bbox(before, np.array(img))
+        box_, mask_ = safe_zone._diff_box(before, np.array(img))
         if box_ is not None:
-            safe_zone.report("outro_window", box_)
+            safe_zone.report("outro_window", box_, mask_)
     return img
 
 
