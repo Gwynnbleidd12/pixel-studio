@@ -1,17 +1,36 @@
 # 002: Bir karenin ömrü (frame budget)
 
 Format: sesli anlatım yok. Anlatım ekran yazısı + motorun ürettiği müzik ve efektler.
-36 sn, 120 BPM, **60 fps**. 1 vuruş = 30 kare, 1 ölçü = 120 kare, 18 ölçü = 2160 kare.
+**v2: 42 sn** = intro 4 sn (2 ölçü, 240 kare) + ana video 36 sn (18 ölçü, 2160 kare, v1 ile kare
+kare ve örnek örnek aynı) + outro 2 sn (1 ölçü, 120 kare) = 2520 kare. 120 BPM, **60 fps**.
+1 vuruş = 30 kare, 1 ölçü = 120 kare. Çıktı: `002_frame_budget_v2.mp4` (v1 dosyası duruyor).
 60 fps seçildi çünkü video "bu sahne saniyede 60 kez çiziliyor" diyor; ekrandaki sahne için de doğru olmalı.
 Bu sayede "180 kare geçti" videonun kendisi için de birebir doğru (3 sn x 60).
-Son kare ilk kareye kesintisiz bağlanır (loop). Kapanış ekranı yok, sağ altta "@Gwynbleiddev".
+Son kare (outro) ilk kareye (intro) bağlanır: müzik Dm'den Dm'ye kesintisiz döner. Ana bölümde ve
+intro'da sağ altta "@Gwynbleiddev".
 
 ## Sahne: mini oyun
 Gece, dolunay, şato surları. Chibi maskot sur üstünde sağa koşuyor, yarasa üstüne dalıyor,
 maskot zıplıyor. 0-4 sn ve 30-36 sn bu sahne gerçek hızda oynar (aynı döngü, loop için
 birebir aynı başlangıç).
 
-## Zaman çizelgesi
+## INTRO (0-4 sn, v2)
+- Görüntü: aynı mini oyun. Oyun 3 kez takılır: 0,50 / 1,70 / 2,90 sn'de 12 / 16 / 20 kare donar,
+  sonra gerçek zamandaki yerine sıçrar (atlanan hareket, atlanan efekt sesleri çalmaz).
+  Sağ altta FPS sayacı: normalde 60, takılmada 12 ve bordo.
+- Yazı (ilk kareden, 32 punto): **Oyunlar neden takılır?** ("takılır?" amber)
+- 1. ölçünün 3. vuruşunda (1,0 sn), 16 punto: **Hiç düşündün mü?**
+- Ses: ilk kareden müzik, thin (kick + dörtnala bas), Dm → A. Her takılmada stutter + drop_beat +
+  glitch. 4. sn'de ana videonun ilk vuruşunda (Dm) müzik full girer.
+
+## OUTRO (40-42 sn, v2)
+- Görüntü: oyun arkada Bayer dither ile kararır (en fazla %75, sadece palet renkleri).
+  Ortada Y2K pencere (`outro_window`) pixel_wipe ile açılır: "Gwynbleiddev" (32). Altında v3 maskot
+  büstü: önce blink, sonra smirk. En altta (16): **Oyunların perde arkası için takip et.**
+  ("takip et." amber)
+- Ses: pencere açılırken `chime`. Müzik A'dan Dm'ye çözülür (kick, bas, yarım ölçü arpej).
+
+## Zaman çizelgesi (ana bölüm; v2'de hepsi +4 sn)
 Dondurulan kare 12 sn ekranda kalır (16,7 ms → 12 sn = 720 kat yavaş). Donma anı maskotun zıpladığı kare; video zıplamayla açılır.
 
 | Ölçü | sn | Bölüm | Ekran yazısı | Ses |

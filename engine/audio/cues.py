@@ -17,7 +17,7 @@ görüntü tarafı her karede aynı listeye "şu an ne oluyor?" diye sorar.
 
 Zaman hep KARE cinsinden tam sayı. sec(), beat(), bar() yardımcıları çevirir.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import bisect
 import numpy as np
 from .synth import FPS, spf
@@ -82,6 +82,12 @@ class Cues:
 
     def extend(self, more):
         return Cues(self.items + list(more))
+
+    def shifted(self, offset):
+        """Bütün cue'ları 'offset' kare kaydırılmış yeni bir liste. Başa intro eklemek için
+        (shifted(+120)) ya da kaydırılmış bir bölümü kendi yerel karesiyle okumak için
+        (shifted(-120)). Ses içindeki örnek ofseti (data['offset']) kare içi, değişmez."""
+        return Cues([replace(c, frame=c.frame + offset) for c in self.items])
 
     # ------------------------------------------------ görüntü tarafı
     def at(self, frame, kind=None):

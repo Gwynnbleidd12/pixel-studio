@@ -154,10 +154,29 @@ def x2_riser():
     return _norm((tone * 0.7 + hiss * 0.5) * k ** 0.7)
 
 
+
+def chime():
+    """Yumuşak açılış çanı: buffer_swap'ın 'vuuş'unun kısık, alçak geçirilmiş hali ve
+    ardından Dm arpeji (D5, A5, D6) zil gibi sönen sinüslerle. Kick yok, bu yüzden
+    buffer_swap'tan daha yumuşak. Bir pencere ya da kapanış kartı açılırken kullanılır."""
+    n_sw = samples(0.18)
+    sw = lowpass(noise(n_sw, 23), 1400) * np.linspace(0, 1, n_sw) ** 2 * 0.35
+    n = samples(0.9)
+    bell = np.zeros(n)
+    for i, m in enumerate((74, 81, 86)):
+        d = samples(0.07) * i
+        k = n - d
+        f = midi_to_hz(m)
+        # sinüs + 2,76 kat kısmi (çan rengi), hızlı sönen kısmi + yavaş sönen gövde
+        tone = sine(f, k) * decay(k, 0.35) + 0.25 * sine(f * 2.76, k) * decay(k, 0.08)
+        bell[d:] += tone * adsr(k, 0.004, 0.05, 1.0, 0.05) * (1.0 - 0.15 * i)
+    return _norm(np.concatenate([sw, bell]))
+
+
 # Ada göre erişim: cue sistemi 'jump' yazınca jump()'ı bulabilsin.
 REGISTRY = {
     "tick": tick, "key_click": key_click, "blip": blip, "jump": jump, "land": land,
     "wing_flap": wing_flap, "hitbox_beep": hitbox_beep, "layer_note": layer_note,
     "buffer_swap": buffer_swap, "tape_stop": tape_stop, "glitch": glitch,
-    "x2_riser": x2_riser,
+    "x2_riser": x2_riser, "chime": chime,
 }

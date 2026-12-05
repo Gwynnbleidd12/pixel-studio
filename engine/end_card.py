@@ -36,3 +36,51 @@ def end_card(size, p, t):
         draw_text(img, (x, 360), word, p["accent"], "title", 16)
         x += text_width(word + " ", "title", 16)
     return img
+
+
+def _wrap_words(words, max_w, size=16):
+    """Kelimeleri max_w pikseli aşmayacak satırlara böler."""
+    lines, cur = [], []
+    for w in words:
+        if cur and text_width(" ".join(cur + [w]), "title", size) > max_w:
+            lines.append(cur); cur = []
+        cur.append(w)
+    return lines + ([cur] if cur else [])
+
+
+def outro_window(title, subtitle, mascot_expression="smirk", p=None, size=(270, 480), hi=(),
+                 top=118, base=None):
+    """Yeniden kullanılabilir kapanış: banner'daki Y2K pencere çerçevesi içinde 32 punto
+    başlık, pencerenin altında v3 maskot büstü (2x), en altta 16 punto alt yazı.
+
+    mascot_expression: idle / blink / smirk / talk. Animasyonu çağıran kod seçer
+      (ör. önce blink, sonra smirk); fonksiyonun kendisi zamandan bağımsız.
+    hi: alt yazıda amber yazılacak ifadeler (ör. ("takip et",)).
+    base: altına çizilecek arka plan (RGB). Yoksa bg0 dolu tuval.
+    Döndürür: yeni RGB resim. Açılış geçişi için çağıran kod pixel_wipe(base, sonuç, k) yapar.
+    """
+    p = p or pal("blood_coal")
+    W, H = size
+    cx = W // 2
+    img = base.copy() if base is not None else Image.new("RGB", size, p["bg0"])
+    # pencere: başlığa göre genişler, kenarlarda en az 12 px boşluk
+    tw = text_width(title, "title", 32)
+    bw = min(W - 24, max(160, tw + 32))
+    box = (cx - bw // 2, top, cx + bw // 2, top + 9 + 42)
+    ix0, iy0, ix1, iy1 = y2k_window(img, p, box)
+    draw_text(img, (cx, iy0 + 2), title, p["light"], "title", 32, shadow=p["main"], center=True)
+    # maskot büstü pencerenin altında
+    my = box[3] + 10
+    draw_mascot(img, p, cx - 48, my, mascot_expression, scale=2)
+    rect(img, (cx - 60, my + 112, cx + 60, my + 112), p["accent"])   # büstün oturduğu çizgi
+    # alt yazı, gerekirse iki satır; vurgulu ifadelerin kelimeleri amber
+    hot = {w for h in hi for w in h.split()}
+    y = my + 122
+    for line in _wrap_words(subtitle.split(), W - 24):
+        x = cx - text_width(" ".join(line), "title", 16) // 2
+        for w in line:
+            col = p["accent"] if w.strip(".,!?") in hot or w in hot else p["light"]
+            draw_text(img, (x, y), w, col, "title", 16, outline=p["bg0"])
+            x += text_width(w + " ", "title", 16)
+        y += 18
+    return img

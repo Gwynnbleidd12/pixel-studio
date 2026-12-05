@@ -56,10 +56,37 @@ def audio_demo():
     return [h(b) for b in mod["build_all_bytes"]()]
 
 
+def video002_main():
+    """Video 002'nin ANA bölümü (intro'dan sonraki 2160 kare). Referans v1'in (intro/outro
+    eklenmeden önceki) kareleri: intro/outro değişse bile bu bölüm hiç değişmemeli."""
+    old_argv = sys.argv
+    sys.argv = ["video.py", "--none"]
+    try:
+        mod = runpy.run_path(str(ROOT / "videos/002_frame_budget/video.py"), run_name="regression")
+    finally:
+        sys.argv = old_argv
+    off = mod.get("INTRO", 0)
+    return [h(mod["frame"](off + i).tobytes()) for i in range(mod["TOTAL"])]
+
+
+def end_card_outro():
+    """engine/end_card.outro_window (3 ifade) ve sfx.chime."""
+    from engine.end_card import outro_window
+    from engine.pixelkit import pal
+    import numpy as np
+    from engine.audio import sfx, wav_bytes
+    p = pal("blood_coal")
+    imgs = [outro_window("Gwynbleiddev", "Oyunların perde arkası için takip et.", e, p=p,
+                         hi=("takip et.",)) for e in ("idle", "blink", "smirk")]
+    return [h(i.tobytes()) for i in imgs] + [h(wav_bytes(np.column_stack([sfx.chime()] * 2)))]
+
+
 CHECKS = {f"video001_{pn}": (lambda pn=pn: video_frames("videos/001_rage_pingpong/video.py", pn))
           for pn in PALETTE_NAMES}
 CHECKS["banner"] = banner_image
 CHECKS["styleboard"] = styleboard_panels
+CHECKS["video002_main"] = video002_main
+CHECKS["end_card_outro"] = end_card_outro
 if (ROOT / "tools" / "audio_demo.py").exists():
     CHECKS["audio_demo"] = audio_demo
 
