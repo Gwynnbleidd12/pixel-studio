@@ -290,3 +290,294 @@ def petals(img, p, t, seed=0, n=24, area=None, fall=14, drift=6, density=1.0,
         for dx, dy in cells:
             if 0 <= x + dx < W and 0 <= y + dy < H:
                 px[x + dx, y + dy] = col
+
+# ---------------------------------------------------------------- HUD (ekran üstü bilgi katmanı)
+# Hepsi blood_coal rolleriyle boyanır, yazılar Pixelify 16 (X2 flaşı 32).
+# Pixelify 16 ölçüleri (title): büyük harf gövdesi y+4..y+14, İ noktası y+1, kuyruklar (g, Ç) y+17'ye iner.
+# Bu yüzden yazı kutuları 21 px yüksek ve yazı kutunun 1 px altından başlar: üstte ve altta eşit boşluk.
+HUD_H = 21
+
+def _chip(img, p, x, y, text, fg="light", bg="bg0", border="mid", pad=4, lead=0, kind="title"):
+    """Yazı kutusu: kontur + iç renk + yazı. lead: yazıdan önce bırakılacak (ikon) boşluğu.
+    Kutuyu (x0, y0, x1, y1) olarak döndürür."""
+    w = text_width(text, kind, 16) + 2 * pad + lead
+    box = (x, y, x + w, y + HUD_H - 1)
+    d = ImageDraw.Draw(img)
+    d.rectangle(box, fill=p[bg], outline=p[border])
+    draw_text(img, (x + pad + lead, y + 1), text, p[fg], kind, 16)
+    return box
+
+def _dashed(img, a, b, col, on=2, off=2):
+    """Kesikli çizgi: Bresenham ile piksel piksel ilerler, 'on' piksel boya, 'off' piksel atla."""
+    px = img.load()
+    W, H = img.size
+    (x0, y0), (x1, y1) = (int(a[0]), int(a[1])), (int(b[0]), int(b[1]))
+    dx, dy = abs(x1 - x0), -abs(y1 - y0)
+    sx, sy = (1 if x0 < x1 else -1), (1 if y0 < y1 else -1)
+    err, i = dx + dy, 0
+    while True:
+        if i % (on + off) < on and 0 <= x0 < W and 0 <= y0 < H:
+            px[x0, y0] = col
+        if (x0, y0) == (x1, y1):
+            break
+        e2 = 2 * err
+        if e2 >= dy:
+            err += dy; x0 += sx
+        if e2 <= dx:
+            err += dx; y0 += sy
+        i += 1
+
+def _dashed_rect(img, box, col, on=3, off=2):
+    x0, y0, x1, y1 = box
+    for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+        _dashed(img, a, b, col, on, off)
+
+def _icon(img, p, kind, x, y, role="accent"):
+    """9 px yüksekliğinde oynatıcı ikonları. Font bu sembolleri çizemediği için elle çiziyoruz.
+    Genişliği döndürür."""
+    d = ImageDraw.Draw(img)
+    c = p[role]
+    if kind in ("play", "▶"):
+        d.polygon([(x, y), (x, y + 8), (x + 4, y + 4)], fill=c)
+        return 5
+    if kind in ("pause", "❚❚"):
+        d.rectangle((x, y, x + 1, y + 8), fill=c); d.rectangle((x + 4, y, x + 5, y + 8), fill=c)
+        return 6
+    if kind in ("ff", "▶▶"):
+        d.polygon([(x, y), (x, y + 8), (x + 4, y + 4)], fill=c)
+        d.polygon([(x + 5, y), (x + 5, y + 8), (x + 9, y + 4)], fill=c)
+        return 10
+    if kind in ("rec", "●"):
+        d.ellipse((x, y + 1, x + 6, y + 7), fill=p["main2"])
+        return 7
+    return 0
+
+def hud_badge(img, p, text, icon="play", xy=(6, 6)):
+    """Sol üst rozet: '▶ GERÇEK HIZ', '❚❚ 720 KAT YAVAŞ'. icon: play/pause/ff/rec ya da
+    ▶/❚❚/▶▶/● sembolü ya da None. Kutuyu döndürür."""
+    x, y = xy
+    probe = Image.new("RGB", (16, 16))
+    lead = _icon(probe, p, icon, 0, 0) + 4 if icon else 0
+    box = _chip(img, p, x, y, text, "light", "bg0", "main", pad=5, lead=lead)
+    ImageDraw.Draw(img).line((box[0] + 1, box[1] + 1, box[2] - 1, box[1] + 1), fill=p["bg2"])  # üst parlama
+    if icon:
+        _icon(img, p, icon, x + 5, y + 6)
+    return box
+
+def chapter_tag(img, p, number, text, xy=None):
+    """Sol alt bölüm etiketi: bordo kutuda '01', yanında bölüm adı, altında amber çizgi."""
+    W, H = img.size
+    x, y = xy or (6, H - 6 - HUD_H - 2)
+    num = f"{number:02d}" if isinstance(number, int) else str(number)
+    nb = _chip(img, p, x, y, num, "light", "main", "bg0", pad=4)
+    tb = _chip(img, p, nb[2] + 1, y, text, "light", "bg0", "bg0", pad=5)
+    ImageDraw.Draw(img).rectangle((nb[0], y + HUD_H, tb[2], y + HUD_H + 1), fill=p["accent"])
+    return (nb[0], y, tb[2], y + HUD_H + 1)
+
+def budget_bar(img, p, segments, max_ms=33.4, overflow=True, xy=(16, 200), w=238,
+               budget_ms=16.7, tag="temsili", h=10):
+    """Kare süresi çubuğu. segments: [(ms, rol)] ya da [(ms, rol, ad)] (ad çizilmez, okunurluk
+    için listede durabilir). Çubuk 0..max_ms aralığını w piksele yayar; budget_ms çizgisi
+    (16,7 ms = saniyede 60 kare) işaretlenir. overflow=True: çizgiyi aşan kısım bordo (main2).
+    tag: sağ üste küçük not ('temsili' = gerçek ölçüm değil); None ise yazılmaz."""
+    x, y = xy
+    d = ImageDraw.Draw(img)
+    scale = w / max_ms
+    bx = x + round(budget_ms * scale)
+    d.rectangle((x - 1, y - 1, x + w + 1, y + h), fill=p["bg0"], outline=p["mid"])
+    d.rectangle((x, y, x + w, y + h - 1), fill=p["bg1"])
+    cur = 0.0
+    for seg in segments:
+        ms, role = seg[0], seg[1]
+        a, b = x + round(cur * scale), x + round(min(cur + ms, max_ms) * scale)
+        if b > a:
+            d.rectangle((a, y, b - 1, y + h - 1), fill=p[role])
+            if overflow and b > bx:  # bütçeyi aşan kısım
+                d.rectangle((max(a, bx), y, b - 1, y + h - 1), fill=p["main2"])
+                for sx in range(max(a, bx), b, 4):  # çapraz tarama: taşma bir bakışta okunsun
+                    d.line((sx, y + h - 1, min(b - 1, sx + h - 1), y + max(0, h - 1 - (b - 1 - sx))), fill=p["main"])
+            if a > x:
+                d.line((a, y, a, y + h - 1), fill=p["bg0"])  # dilim ayracı
+        cur += ms
+        if cur >= max_ms:
+            break
+    # 16,7 işareti
+    d.rectangle((bx, y - 4, bx, y + h + 3), fill=p["light"])
+    label = f"{budget_ms:g}".replace(".", ",") + " ms"
+    lw = text_width(label, "title", 16)
+    lx = min(max(x, bx - lw // 2), x + w - lw)
+    draw_text(img, (lx, y + h + 1), label, p["light"], "title", 16, outline=p["bg0"])
+    if tag:
+        draw_text(img, (x + w - text_width(tag, "body", 16), y - 19), tag, p["mid"], "body", 16)
+    return (x - 1, y - 1, x + w + 1, y + h + 18)
+
+def callout_label(img, p, text, target_xy, box_xy=None, role="accent"):
+    """Bir parçayı gösteren etiket: hedefte halka, oradan kutuya kesikli çizgi, kutuda yazı.
+    box_xy verilmezse kutu hedefin sol üstüne konur (tuvalden taşmayacak şekilde)."""
+    W, H = img.size
+    tx, ty = target_xy
+    tw = text_width(text, "title", 16) + 8
+    if box_xy is None:
+        box_xy = (min(max(4, tx - tw - 18), W - tw - 4), max(4, ty - HUD_H - 22))
+    bx, by = box_xy
+    # çizgi kutunun hedefe en yakın kenar ortasından çıkar
+    cx = bx + tw if tx > bx + tw else (bx if tx < bx else tx)
+    cy = by + HUD_H if ty > by + HUD_H else (by if ty < by else by + HUD_H // 2)
+    _dashed(img, (cx, cy), (tx, ty), p[role], 2, 1)
+    d = ImageDraw.Draw(img)
+    d.ellipse((tx - 3, ty - 3, tx + 3, ty + 3), outline=p[role])
+    d.point((tx, ty), fill=p["glow"])
+    return _chip(img, p, bx, by, text, "light", "bg0", role, pad=4)
+
+_ARROWS = {"←": (-1, 0), "→": (1, 0), "↑": (0, -1), "↓": (0, 1)}
+
+def key_icon(img, p, x, y, label, pressed=False):
+    """Basılabilen tuş: kemik renkli yüz, altında 3 px tuş yüksekliği. Basılınca yüz 2 px
+    aşağı iner, amber olur. Ok tuşları (←→↑↓) elle çizilir. Kutuyu döndürür."""
+    d = ImageDraw.Draw(img)
+    arrow = _ARROWS.get(label)
+    tw = 7 if arrow else text_width(label, "title", 16)
+    w = max(18, tw + 10)
+    fh = 19                       # yüz yüksekliği
+    sink = 2 if pressed else 0
+    d.rectangle((x - 1, y - 1, x + w, y + fh + 3), fill=p["bg0"])            # kontur
+    d.rectangle((x, y + sink + fh - 2, x + w - 1, y + fh + 2), fill=p["mid"])  # tuşun yan yüzü
+    face = (x, y + sink, x + w - 1, y + sink + fh - 1)
+    d.rectangle(face, fill=p["accent" if pressed else "light"], outline=p["bg0"])
+    d.line((x + 1, y + sink + 1, x + w - 2, y + sink + 1), fill=p["glow"])      # üst parlama
+    ink = p["bg0"]
+    if arrow:
+        cx, cy = x + w // 2, y + sink + fh // 2
+        ax, ay = arrow
+        tip = (cx + 3 * ax, cy + 3 * ay)
+        d.line((cx - 3 * ax, cy - 3 * ay, tip[0], tip[1]), fill=ink)
+        d.polygon([tip, (tip[0] - 3 * ax - 3 * ay, tip[1] - 3 * ay - 3 * ax),
+                   (tip[0] - 3 * ax + 3 * ay, tip[1] - 3 * ay + 3 * ax)], fill=ink)
+    else:
+        draw_text(img, (x + (w - tw) // 2, y + sink), label, ink, "title", 16)
+    return (x - 1, y - 1, x + w, y + fh + 3)
+
+def vector_arrow(img, p, start, vec, label=None, role="accent"):
+    """Fizik oku: start noktasından vec kadar (piksel). Hız için 'accent', yerçekimi için
+    'main2' önerilir. 2 px gövde, siyah kontur, üçgen uç. label uçta küçük kutuda yazar."""
+    d = ImageDraw.Draw(img)
+    x0, y0 = start
+    x1, y1 = x0 + vec[0], y0 + vec[1]
+    L = math.hypot(vec[0], vec[1]) or 1
+    ux, uy = vec[0] / L, vec[1] / L          # yön
+    nx, ny = -uy, ux                         # dik yön
+    hx, hy = x1 - ux * 6, y1 - uy * 6        # uç üçgeninin tabanı
+    head = [(x1 + ux, y1 + uy), (hx + nx * 5, hy + ny * 5), (hx - nx * 5, hy - ny * 5)]
+    d.line((x0, y0, hx, hy), fill=p["bg0"], width=4)
+    d.polygon([(x + ux, y + uy) for x, y in head], fill=p["bg0"])
+    d.line((x0, y0, hx, hy), fill=p[role], width=2)
+    d.polygon(head, fill=p[role])
+    if label:
+        lw = text_width(label, "title", 16) + 8
+        lx = x1 + (6 if ux >= 0 else -lw - 6)
+        ly = y1 - HUD_H // 2 + (8 if uy > 0.5 else (-8 if uy < -0.5 else 0))
+        _chip(img, p, int(lx), int(ly), label, "light", "bg0", role, pad=4)
+
+def hitbox_outline(img, p, rect, blink=True):
+    """Çarpışma kutusu. blink=True: kesikli bordo kenar + parlak köşeler (açık faz);
+    False: sadece sönük köşeler (kapalı faz). Yanıp sönmeyi çağıran kod kareye göre
+    değiştirir (ör. blink = (kare // 4) % 2 == 0), böylece hızı cue'lar belirler."""
+    x0, y0, x1, y1 = rect
+    if blink:
+        _dashed_rect(img, rect, p["main2"], 2, 2)
+    col = p["glow"] if blink else p["main"]
+    d = ImageDraw.Draw(img)
+    for cx, cy, sx, sy in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)):
+        d.line((cx, cy, cx + 3 * sx, cy), fill=col)
+        d.line((cx, cy, cx, cy + 3 * sy), fill=col)
+
+def thought_bubble(img, p, text, anchor, box_xy=None, max_w=140):
+    """Pixel düşünce balonu: kenarları tümsekli bulut + düşünen kafaya inen 3 küçük daire.
+    anchor: düşünen kafanın tepesi. box_xy verilmezse balon anchor'ın sağ üstüne konur."""
+    lines = wrap(text, max_w, "body", 16)
+    tw = max(text_width(l, "body", 16) for l in lines)
+    w, h = tw + 16, len(lines) * 14 + 12
+    ax, ay = anchor
+    bx, by = box_xy or (min(img.size[0] - w - 6, ax + 4), ay - h - 26)
+    d = ImageDraw.Draw(img)
+    ink, fill = p["bg0"], p["light"]
+    bumps = [(bx + i, by) for i in range(6, w - 4, 11)] + [(bx + i, by + h) for i in range(10, w - 4, 11)]
+    bumps += [(bx, by + j) for j in range(8, h - 4, 11)] + [(bx + w, by + j) for j in range(6, h - 4, 11)]
+    for r, col in ((7, ink), (6, fill)):    # önce kontur halkaları, sonra içi: bulut kenarı
+        for cx, cy in bumps:
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=col)
+        if r == 7:
+            d.rounded_rectangle((bx - 1, by - 1, bx + w + 1, by + h + 1), radius=6, fill=ink)
+    d.rounded_rectangle((bx, by, bx + w, by + h), radius=6, fill=fill)
+    for k, r in ((0.35, 4), (0.65, 3), (0.9, 2)):  # kafaya inen daireler
+        cx = int(bx + 14 + (ax - bx - 14) * k)
+        cy = int(by + h + 6 + (ay - by - h - 6) * k)
+        d.ellipse((cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1), fill=ink)
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=fill)
+    for i, l in enumerate(lines):
+        draw_text(img, (bx + (w - text_width(l, "body", 16)) // 2, by + 3 + i * 14), l, ink, "body", 16)
+    return (bx, by, bx + w, by + h)
+
+def buffer_frame(img, p, rect, label, role="moon"):
+    """Kesikli çerçeve + sol üstte etiket sekmesi: 'ARKA TAMPON' gibi. Y2K soğuk tonda."""
+    _dashed_rect(img, rect, p[role], 3, 2)
+    x0, y0 = rect[0], rect[1]
+    return _chip(img, p, x0, y0 - HUD_H + 1, label, role, "night", role, pad=4)
+
+_X2_TWO = [("...#########...", 3), ("####.......####", 3), ("...........####", 3),
+           ("........#####..", 2), (".....#####.....", 2), ("..#####........", 2),
+           ("####...........", 3), ("###############", 3)]
+
+def _x2_two():
+    """X2 flaşı için 15x21 elle çizilmiş '2' maskesi (alt kenarı düz, '8'e benzemez)."""
+    rows = [r for r, n in _X2_TWO for _ in range(n)]
+    m = Image.new("1", (len(rows[0]), len(rows)))
+    m.putdata([255 if c == "#" else 0 for r in rows for c in r])
+    return m
+
+def x2_flash(img, p, t, center=None):
+    """Kısa 'X2' flaşı. t: 0..1 ilerleme (ör. 10 karede bir cue'nun yaşı / 10).
+    0-0.15: ekran dither'lı parlar; 0-0.2: yazı 2 px zıplar; 0.6 sonrası yazı Bayer
+    deseniyle dağılarak kaybolur (yumuşak saydamlık yerine)."""
+    if not 0 <= t < 1:
+        return
+    W, H = img.size
+    cx, cy = center or (W // 2, H // 2)
+    d = ImageDraw.Draw(img)
+    if t < 0.15:  # anlık parlama: merkezde yoğun, kenara doğru seyrek dither
+        dither_circle(img, cx, cy, W * 0.55, p["glow"], density=(0.15 - t) / 0.15 * 0.45)
+    for i in range(8):  # ışınlar
+        a = i * math.pi / 4 + math.pi / 8
+        r0, r1 = 26 + 30 * t, 34 + 60 * ease_out(min(1, t * 1.5))
+        d.line((cx + math.cos(a) * r0, cy + math.sin(a) * r0, cx + math.cos(a) * r1, cy + math.sin(a) * r1),
+               fill=p["accent"] if i % 2 else p["glow"], width=2)
+    layer = img.copy()
+    pop = -2 if t < 0.1 else (-1 if t < 0.2 else 0)
+    xw = text_width("X", "title", 32)
+    tw = xw + 3 + 15
+    x, y = cx - tw // 2, cy - 19 + pop
+    draw_text(layer, (x, y), "X", p["accent"], "title", 32, outline=p["bg0"], shadow=p["main"])
+    # Pixelify 32'nin "2"si altta kapanıyor ve "8" gibi okunuyor. Fontu global değiştirmek
+    # video 001'deki "2006" karelerini değiştirirdi; bu yüzden X2'nin 2'si burada elle çizilir.
+    d2 = ImageDraw.Draw(layer)
+    mx, my = x + xw + 3, y + 9
+    for ox, oy, col in [(dx, dy, p["bg0"]) for dx in (-1, 0, 1) for dy in (-1, 0, 1)] + \
+                       [(1, 2, p["main"]), (0, 0, p["accent"])]:
+        d2.bitmap((mx + ox, my + oy), _x2_two(), fill=col)
+    if t > 0.6:  # dağılarak kaybol
+        k = (t - 0.6) / 0.4
+        yy, xx = np.mgrid[0:H, 0:W]
+        keep = BAYER4[yy % 4, xx % 4] >= k
+        out = np.where(keep[..., None], np.array(layer), np.array(img))
+        img.paste(Image.fromarray(out.astype(np.uint8)))
+    else:
+        img.paste(layer)
+
+def fps_counter(img, p, value, xy=None, warn=30):
+    """Sağ alt kare hızı sayacı. 'warn' altına düşünce bordo olur."""
+    W, H = img.size
+    text = f"{int(round(value))} FPS"
+    w = text_width(text, "title", 16) + 8
+    x, y = xy or (W - 6 - w, H - 6 - HUD_H)
+    low = value < warn
+    return _chip(img, p, x, y, text, "main2" if low else "accent", "bg0", "main2" if low else "mid", pad=4)
