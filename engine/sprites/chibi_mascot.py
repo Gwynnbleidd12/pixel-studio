@@ -118,8 +118,17 @@ FRAMES = {
     "blink":     [(0, "stand", None, None, True)],
 }
 
+# Omuz silkme (2 kare): ellerin ve kolların ek pikselleri (x, y, harf), y mutlak satır.
+# 0: kollar yanda, eller aşağıda; 1: omuzlar 1 px kalkar, eller avuç yukarı omuz hizasında,
+# gözler kapalı ("bilmem ki"). Mevcut karelere dokunmaz; ayrı anahtar ("shrug").
+SHRUG = [
+    (0, "stand", False, [(1, 16, "m"), (1, 17, "S"), (14, 16, "m"), (14, 17, "S")]),
+    (-1, "dangle", True, [(1, 15, "m"), (1, 14, "S"), (1, 13, "S"),
+                          (14, 15, "m"), (14, 14, "S"), (14, 13, "S")]),
+]
 
-def build(p, bob=0, legs="stand", skip=None, flare=None, blink=False):
+
+def build(p, bob=0, legs="stand", skip=None, flare=None, blink=False, extra=None):
     """Tek kare: parçaları yerleştir, sonra bg0 ile kontur çek."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     head = list(HEAD)
@@ -140,6 +149,8 @@ def build(p, bob=0, legs="stand", skip=None, flare=None, blink=False):
     stamp(img, head, p, 0, hy)
     for x, y, ch in FLARE.get(flare, []):
         stamp(img, [ch], p, x, y + (bob if y < 15 else 0))
+    for x, y, ch in extra or []:          # ek pikseller (omuz silkme kolları)
+        stamp(img, [ch], p, x, y)
     return outline(img, p["bg0"])
 
 
@@ -148,6 +159,7 @@ def _frames_cached(p_items, facing):
     p = dict(p_items)
     out = {name: [build(p, b, l, s, f, bl) for b, l, s, f, bl in specs]
            for name, specs in FRAMES.items()}
+    out["shrug"] = [build(p, b, l, None, None, bl, ex) for b, l, bl, ex in SHRUG]
     if facing == "left":
         out = {k: [flip(f) for f in v] for k, v in out.items()}
     return out
@@ -155,7 +167,7 @@ def _frames_cached(p_items, facing):
 
 def chibi_frames(p, facing="right"):
     """Bütün kareler: {"idle": [2], "run": [6], "jump_up": [1], "jump_apex": [1],
-    "fall": [1], "land": [1], "blink": [1]}. facing="left" aynalanmış kopyaları verir.
+    "fall": [1], "land": [1], "blink": [1], "shrug": [2]}. facing="left" aynalanmış kopyaları verir.
     Palet + yön başına bir kez çizilir (cache); 900 karelik videoda tekrar çizilmez."""
     return _frames_cached(tuple(sorted(p.items())), facing)
 

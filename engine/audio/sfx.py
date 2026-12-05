@@ -173,10 +173,129 @@ def chime():
     return _norm(np.concatenate([sw, bell]))
 
 
+# ---------------------------------------------------------------- YARIŞ (video 003)
+def engine_loop(pitch=1.0, seconds=2.0, base=55.0, seed=41):
+    """Motor sesi. pitch: sabit çarpan, (başlangıç, bitiş) ya da örnek başına dizi;
+    1.0 = rölanti (55 Hz ateşleme), 2.0 = bir oktav tiz (gaz). Ateşleme darbeleri: dar
+    pulse + yarım frekansta kalın pulse + her darbede açılan gürültü (silindir patlaması).
+    drive() ile harmonik eklenir: telefonda 55 Hz değil, onun katları duyulur."""
+    n = samples(seconds)
+    if isinstance(pitch, tuple):
+        k = sweep(pitch[0], pitch[1], n)
+    else:
+        k = np.broadcast_to(np.asarray(pitch, dtype=np.float64), (n,)).copy()
+    f = base * k
+    body = pulse(f, n, 0.18) * 0.6 + pulse(f / 2, n, 0.5) * 0.35
+    ph = np.cumsum(f) / SR % 1.0                                # her ateşlemede gürültü patlar
+    burst = lowpass(noise(n, seed), 2500) * np.exp(-ph * 6) * 0.5
+    return _norm(fade(drive(lowpass(body + burst, 2200), 2.2), 0.02, 0.03))
+
+
+def whoosh_pass(seed=42):
+    """Yanından geçme: gürültü yaklaşırken açılır ve tizleşir, geçince kısılır ve
+    boğuklaşır; içinde düşen bir ton (Doppler: yaklaşan tiz, uzaklaşan pes)."""
+    n = samples(0.7)
+    env = np.exp(-((np.linspace(-1, 1, n)) / 0.35) ** 2)
+    parts = np.array_split(noise(n, seed), 6)
+    cuts = [1500, 3000, 5500, 5500, 2500, 1000]
+    air = np.concatenate([lowpass(pp, c) for pp, c in zip(parts, cuts)])
+    tone = pulse(sweep(520, 300, n), n, 0.25) * 0.35
+    return _norm((air + tone) * env)
+
+
+def whistle():
+    """Çizgi film ıslığı: hızla yükselen sinüs + titreme (vibrato); 'vıjjt' diye uçma."""
+    n = samples(0.45)
+    k = np.linspace(0, 1, n)
+    f = sweep(900, 2600, n) * (1 + 0.03 * np.sin(2 * np.pi * 22 * k * 0.45))
+    return _norm(sine(f, n) * adsr(n, 0.01, 0.05, 0.8, 0.12))
+
+
+def stretch_creak(seconds=0.9, seed=43):
+    """Lastik gerilme gıcırtısı: yapış-kay (stick-slip) tıkları giderek sıklaşır,
+    altında yavaşça yükselen ince bir pulse. Gerildikçe ses yükselir."""
+    n = samples(seconds)
+    k = np.linspace(0, 1, n)
+    rate = 14 + 50 * k ** 1.5
+    ph = np.cumsum(rate) / SR % 1.0
+    clicks = highpass(noise(n, seed), 900) * (ph < 0.12) * 0.8
+    tone = pulse(sweep(170, 340, n), n, 0.125) * 0.25 * (0.6 + 0.4 * np.sin(2 * np.pi * 9 * k * seconds))
+    return _norm((clicks + tone) * (0.3 + 0.7 * k))
+
+
+def boing():
+    """Yay sesi: perdesi hızla sallanan ve sönen bir ton (gevşeyen lastik)."""
+    n = samples(0.55)
+    t = np.arange(n) / SR
+    f = 260 + 140 * np.sin(2 * np.pi * 11 * t) * np.exp(-t / 0.18) + 60 * t
+    return _norm((pulse(f, n, 0.25) * 0.7 + sine(f / 2, n) * 0.4) * decay(n, 0.2))
+
+
+def stamp():
+    """Mühür: tok gövde vuruşu (land'den kısa ve alçak) + kâğıda çarpan şaplak gürültü."""
+    n = samples(0.22)
+    thud = drive(sine(sweep(120, 45, n), n), 3.0) * decay(n, 0.05)
+    slap = highpass(noise(n, 44), 1200) * decay(n, 0.012) * 1.2
+    return _norm(thud + slap)
+
+
+def chest_open(seed=45):
+    """Sandık açılışı: menteşe gıcırtısı (titreyen alçak pulse) + D minör parıltı arpeji."""
+    n1 = samples(0.28)
+    k = np.linspace(0, 1, n1)
+    creak = pulse(sweep(140, 210, n1) * (1 + 0.06 * np.sin(2 * np.pi * 37 * k)), n1, 0.125)
+    creak = lowpass(creak, 1800) * np.sin(np.pi * k) * 0.6
+    n2 = samples(0.6)
+    sparkle = np.zeros(n2)
+    for i, m in enumerate((74, 77, 81, 86)):
+        d = samples(0.06) * i
+        kk = n2 - d
+        sparkle[d:] += pulse(midi_to_hz(m), kk, 0.125) * decay(kk, 0.12) * 0.5
+    return _norm(np.concatenate([creak, sparkle]))
+
+
+def eraser(seconds=0.6, seed=46):
+    """Silgi: kâğıda sürtünme. Bant geçiren gürültü, saniyede ~11 kez ileri-geri
+    sürtme zarfıyla açılıp kapanır."""
+    n = samples(seconds)
+    t = np.arange(n) / SR
+    rub = highpass(lowpass(noise(n, seed), 3200), 500)
+    env = (0.5 + 0.5 * np.sin(2 * np.pi * 11 * t)) ** 2
+    return _norm(rub * env * adsr(n, 0.02, 0.05, 1.0, 0.08))
+
+
+def rubber_twang():
+    """Lastik bandın 'twang'ı: titreşerek (vibrato hızlı, derin, sönen) aşağı kayan
+    pulse + derin bas vuruşu + üstte parıltı (D minör, tiz)."""
+    n = samples(1.3)
+    t = np.arange(n) / SR
+    vib = 1 + 0.09 * np.sin(2 * np.pi * 17 * t) * np.exp(-t / 0.5)
+    f = sweep(520, 120, n) * vib
+    tw = (pulse(f, n, 0.25) * 0.6 + pulse(f * 0.5, n, 0.5) * 0.3) * decay(n, 0.45)
+    nk = samples(0.4)
+    kick = np.zeros(n)
+    kick[:nk] = drive(sine(sweep(110, 38, nk), nk), 3.0) * decay(nk, 0.12)
+    sp = np.zeros(n)
+    for i, m in enumerate((86, 89, 93, 98)):
+        d = samples(0.05) * i + samples(0.04)
+        kk = n - d
+        sp[d:] += sine(midi_to_hz(m), kk) * decay(kk, 0.15) * 0.25
+    return _norm(tw + kick * 0.9 + sp)
+
+
+def rubber_twang_reverse():
+    """Ters twang: aynı sesin tersten çalınışı (yükselen, emilen); silinme anı için."""
+    x = rubber_twang()[::-1].copy()
+    return _norm(fade(x, 0.05, 0.005))
+
+
 # Ada göre erişim: cue sistemi 'jump' yazınca jump()'ı bulabilsin.
 REGISTRY = {
     "tick": tick, "key_click": key_click, "blip": blip, "jump": jump, "land": land,
     "wing_flap": wing_flap, "hitbox_beep": hitbox_beep, "layer_note": layer_note,
     "buffer_swap": buffer_swap, "tape_stop": tape_stop, "glitch": glitch,
     "x2_riser": x2_riser, "chime": chime,
+    "engine_loop": engine_loop, "whoosh_pass": whoosh_pass, "whistle": whistle,
+    "stretch_creak": stretch_creak, "boing": boing, "stamp": stamp, "chest_open": chest_open,
+    "eraser": eraser, "rubber_twang": rubber_twang, "rubber_twang_reverse": rubber_twang_reverse,
 }

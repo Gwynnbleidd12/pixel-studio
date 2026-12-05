@@ -150,7 +150,7 @@ def hud_badge_v2(img, p, text, icon="play", xy=(17, 68)):
 
 
 @tracked("chapter_tag")
-def chapter_tag_v2(img, p, number, text, xy=(17, 290)):
+def chapter_tag_v2(img, p, number, text, xy=(17, 288)):   # 288: BOTTOM_BAND içinde 8 px ızgarada
     """Hap içinde iki bölüm: solda bordo zeminde numara, sağda bölüm adı."""
     x, y = xy
     num = f"{number:02d}" if isinstance(number, int) else str(number)
