@@ -3,7 +3,11 @@
 Format: sesli anlatım yok. Anlatım ekran yazısı + motorun ürettiği müzik ve efektler.
 **v2: 42 sn** = intro 4 sn (2 ölçü, 240 kare) + ana video 36 sn (18 ölçü, 2160 kare, v1 ile kare
 kare ve örnek örnek aynı) + outro 2 sn (1 ölçü, 120 kare) = 2520 kare. 120 BPM, **60 fps**.
-1 vuruş = 30 kare, 1 ölçü = 120 kare. Çıktı: `002_frame_budget_v2.mp4` (v1 dosyası duruyor).
+1 vuruş = 30 kare, 1 ölçü = 120 kare. Çıktı: `002_frame_budget_v3.mp4` (v1 ve v2 dosyaları duruyor).
+
+**v3 = güvenli alan yerleşimi:** ses, yazılar ve zamanlama v2 ile aynı; her yazı ve HUD öğesi Reels
+güvenli kutusunda (270x480 tuvalde 17, 68, 240, 312). Oyunun zemini yukarı alındı (maskot 262-308).
+v2 yerleşimi `--layout v2` ile hâlâ üretilebilir.
 60 fps seçildi çünkü video "bu sahne saniyede 60 kez çiziliyor" diyor; ekrandaki sahne için de doğru olmalı.
 Bu sayede "180 kare geçti" videonun kendisi için de birebir doğru (3 sn x 60).
 Son kare (outro) ilk kareye (intro) bağlanır: müzik Dm'den Dm'ye kesintisiz döner. Ana bölümde ve

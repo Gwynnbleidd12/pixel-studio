@@ -25,6 +25,7 @@ Gothic Y2K: vampir/gotik tema (bordo palet, dolunay, maskot) + 2000'ler PS2 dön
 - **Fontlar:** Pixelify Sans yalnızca 16 ve 32 boyutlarında. Türkçe karakter ve B glyph override'ı korunur.
 - **Telif:** Gerçek oyun ya da stüdyo logosu, karakteri veya ekran görüntüsü çizilmez. Anlatım siluet ve atmosferle yapılır. 2000'lerin Sony/PlayStation estetiğinden ilham alınabilir ama logo ve açılış ekranı kopyalanmaz.
 - **Test:** Motor değişikliğinden sonra mevcut videolar render edilir. Değişmemesi gereken karelerin aynı kaldığı hash karşılaştırmasıyla kontrol edilir.
+- **Güvenli alan:** Reels/Shorts/TikTok arayüzü videonun üstünü, altını ve sağını kapatır. En katı ölçü (Instagram Reels) bütün videolarda geçerli: 1080x1920 çıktıda üst 270, alt 670, sol 65, sağ 120 piksel boş. 270x480 tuvalde güvenli kutu `SAFE = (17, 68, 240, 312)` (`engine/safe_zone.py`). Her yazı ve HUD öğesi bu kutunun içinde olur; dışında sadece arka plan kalabilir. Yazı/HUD çizen fonksiyonlar `@tracked` ile ölçülür, render sonunda taşan öğe UYARI olarak yazılır; final render `--strict-safe` ile alınır. `--preview` her karenin `_safe` kopyasını da üretir.
 - **Çıktı:** MP4 1080x1920, 30 fps, H.264. Windows uyumluluğu için `-profile:v high -level 4.1 -movflags +faststart` kullanılır.
 - **İsimlendirme:** Kod, dosya, klasör, fonksiyon, değişken ve palet isimleri İngilizce. Açıklamalar ve ekranda görünen yazılar Türkçe.
 

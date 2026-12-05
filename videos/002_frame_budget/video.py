@@ -16,7 +16,12 @@ değiştirmek için sadece build_cues() içindeki satırı değiştir; ses ve g�
 Kullanım:
   python videos/002_frame_budget/video.py --audio     # sadece ses: output/002_frame_budget/*.wav
   python videos/002_frame_budget/video.py --preview   # her bölümden kareler (PNG)
-  python videos/002_frame_budget/video.py             # tam render + mux -> 002_frame_budget_v2.mp4
+  python videos/002_frame_budget/video.py             # tam render + mux -> 002_frame_budget_v3.mp4
+  python videos/002_frame_budget/video.py --strict-safe   # güvenli alan taşması varsa hata ver
+  python videos/002_frame_budget/video.py --layout v2     # v2 yerleşimi (regression bununla)
+
+YERLEŞİM: v3 (varsayılan, "safe") her yazı ve HUD öğesini Reels/Shorts güvenli kutusuna
+(engine/safe_zone.SAFE) koyar. v2 eski yerleşim; ses, yazı ve zamanlama ikisinde de aynı.
 """
 import sys
 from pathlib import Path
@@ -28,6 +33,10 @@ from engine.audio.synth import samples, fade
 from engine.pixelkit import output_path
 
 VIDEO_ID = Path(__file__).resolve().parent.name
+LAYOUT = sys.argv[sys.argv.index("--layout") + 1] if "--layout" in sys.argv else "safe"
+assert LAYOUT in ("safe", "v2"), LAYOUT
+SAFE_L = LAYOUT == "safe"
+VERSION = "v3" if SAFE_L else "v2"
 FPS = 60
 BPM = 120
 BARS = 18
@@ -48,15 +57,20 @@ def at(n, b=0.0):
 CYCLE = 240
 PHASE = 116         # f=240'ta (donma anı) oyun g=116'da: zıplama tuşunun basıldığı kare.
                     # Böylece video da (f=0) ve son bölüm de (f=1920) zıplamayla başlar.
-JUMP_G, JUMP_LEN, JUMP_H = 116, 60, 30
+JUMP_G, JUMP_LEN = 116, 60
+JUMP_H = 24 if SAFE_L else 30        # v3: zıplamanın tepesi süre çubuğunun altında kalsın
 DIVE = (80, 144)    # yarasanın kanatlarını kapatıp daldığı aralık
 EXIT_G = 220        # yarasa ekrandan çıkar
 FLAPS = [0, 24, 48, 72, 152, 176, 200]  # kanat inişleri (ses buralarda)
 REALTIME = [(0, at(3)), (at(16), TOTAL)]
 # Oyun kendi küçük dünyasında (135x140) çizilir ve ekrana 2x büyütülüp alt bölgeye konur:
 # 16x24'lük chibi 270 px genişlikte çok küçük kalıyordu. HUD ve yazılar 1x, keskin.
-GW, GH, GZ = 135, 140, 2
-GX0, GY0 = 0, 200                   # oyun penceresinin ekrandaki sol üst köşesi
+# v3: zemin yukarı alındı (ekranda y=308): maskot güvenli kutunun içinde durur; oyun dünyası
+# aşağı doğru uzar (surun altı ekranın dibine kadar duvar) ama orada hiçbir yazı yok.
+GW, GZ = 135, 2
+GH = 198 if SAFE_L else 140
+GX0, GY0 = 0, (84 if SAFE_L else 200)   # oyun penceresinin ekrandaki sol üst köşesi
+BAT_Y0, BAT_EXIT_Y = (72, 50) if SAFE_L else (40, 20)   # yarasanın süzülme ve kaçış yüksekliği
 MASCOT_X, GROUND_Y = 28, 112        # oyun koordinatı
 
 
@@ -86,15 +100,15 @@ def bat_pos(g):
         return a + (b - a) * k
     if g < DIVE[0]:
         k = g / DIVE[0]
-        return lerp(150, 78, k), 40 + 3 * np.sin(g / 10)
+        return lerp(150, 78, k), BAT_Y0 + 3 * np.sin(g / 10)
     if g < DIVE[1]:
         k = (g - DIVE[0]) / (DIVE[1] - DIVE[0])
         k2 = k * k  # hızlanarak dalış
-        return lerp(78, MASCOT_X + 8, k), lerp(40, GROUND_Y - 14, k2)
+        return lerp(78, MASCOT_X + 8, k), lerp(BAT_Y0, GROUND_Y - 14, k2)
     if g < EXIT_G:
         k = (g - DIVE[1]) / (EXIT_G - DIVE[1])
-        return lerp(MASCOT_X + 8, -20, k), lerp(GROUND_Y - 14, 20, np.sqrt(k))
-    return 170, 40
+        return lerp(MASCOT_X + 8, -20, k), lerp(GROUND_Y - 14, BAT_EXIT_Y, np.sqrt(k))
+    return 170, BAT_Y0
 
 
 def realtime_frames():
@@ -364,11 +378,58 @@ from engine.sprites.bat import bat_frames, FLAP_CYCLE
 from engine.tiles.rampart import draw_rampart
 from engine.end_card import outro_window
 
+from engine import safe_zone
+from engine.safe_zone import SAFE
+
 p = pal("blood_coal")
 W, H, K = 270, 480, 4
-BOX = (8, 34, 262, 104)                      # üstteki yazı kutusu
-BAR_XY, BAR_W, MAX_MS, BUDGET = (16, 150), 238, 22.0, 16.7
-BUF = (2, 200, 267, 477)                     # arka tampon çerçevesi = oyun penceresi
+MAX_MS, BUDGET = 22.0, 16.7
+FPS_W = text_width("60 FPS", "title", 16) + 8          # fps_counter kutusunun genişliği
+if SAFE_L:
+    # Güvenli kutu (17, 68, 240, 312). Yukarıdan aşağı:
+    #   68-89   rozet (sol) + fps (sağ)
+    #   93-163  yazı kutusu
+    #   165-188 bölüm etiketi (sol) + "temsili" notu (sağ)
+    #   189-217 süre çubuğu, altında "0" ve "16,7 ms"
+    #   219-240 tampon etiketi (sol) / DÖNGÜ (sağ)
+    #   240-312 oyun: maskot 262-308, zemin 308; sağ altta imza
+    BADGE_XY = (SAFE[0], SAFE[1])
+    FPS_XY = (SAFE[2] - FPS_W, SAFE[1])
+    BOX = (SAFE[0] + 1, 94, SAFE[2] - 1, 162)   # y2k_window kenarı kutunun 1 px dışına çizer
+    BAR_XY, BAR_W = (SAFE[0] + 1, 190), SAFE[2] - SAFE[0] - 2
+    BUF = (SAFE[0], 240, SAFE[2], SAFE[3])
+    MOON_XY, HEART_XY = (100, 86), (12, 81)
+    CASTLE = [(68, 67, 14, "wall"), (82, 11, 30, "spire"), (116, 9, 22, "spire"),
+              (0, 28, 10, "wall"), (9, 8, 20, "spire")]
+    TITLE_Y = 238
+    STRIP_H = 30          # küçük resimler alçak: alt yazıları imzaya değmesin
+    KEY_XY, CALLOUT_TARGET, CALLOUT_BOX = (196, 262), (205, 262), (112, 222)
+    ARROW_V, ARROW_G = (14, -14), (0, 12)
+    STRIP_Y, STRIP_XS, STRIP_TAG_Y, STRIP_CROP = 242, (34, 160), 220, (16, 252, 136, 312)
+    X2_CENTER = (128, 254)
+    WATERMARK_Y = 294
+    INTRO_TITLE_Y, INTRO_MAX_W = 98, SAFE[2] - SAFE[0]
+    INTRO_FPS_XY = FPS_XY
+    OUTRO_AREA = SAFE
+else:
+    BADGE_XY = (6, 6)
+    FPS_XY = (W - 6 - FPS_W, 6)
+    BOX = (8, 34, 262, 104)
+    BAR_XY, BAR_W = (16, 150), 238
+    BUF = (2, 200, 267, 477)
+    MOON_XY, HEART_XY = (106, 26), (7, 8)
+    CASTLE = [(68, 67, 18, "wall"), (82, 11, 46, "spire"), (116, 9, 33, "spire"),
+              (0, 28, 13, "wall"), (9, 8, 31, "spire")]
+    TITLE_Y = 222
+    KEY_XY, CALLOUT_TARGET, CALLOUT_BOX = (196, 440), (205, 440), (130, 396)
+    ARROW_V, ARROW_G = (26, -36), (0, 24)
+    STRIP_Y, STRIP_XS, STRIP_TAG_Y, STRIP_CROP = 226, (42, 168), 204, (16, 300, 136, 380)
+    STRIP_H = 40
+    X2_CENTER = (W // 2, 270)
+    WATERMARK_Y = H - 24
+    INTRO_TITLE_Y, INTRO_MAX_W = 92, None
+    INTRO_FPS_XY = (W - 6 - FPS_W, H - 28 - HUD_H)
+    OUTRO_AREA = None
 SLICE_ROLES = ["moon", "accent", "brown", "light"]
 SLICE_MS = [BUDGET * s / 12 for s in (2, 4, 4, 2)]   # süreyle orantılı: 720 kat her yerde aynı
 HEAVY_MS = [SLICE_MS[0], 8.2, 8.0, 2.0]               # ağır kare: toplam 21 ms
@@ -387,12 +448,11 @@ def _sky():
 
 
 def layer_moon(img, g):
-    moon(img, p, 106, 26, 8, body="moon", crater="fang", halo="night")
+    moon(img, p, MOON_XY[0], MOON_XY[1], 8, body="moon", crater="fang", halo="night")
 
 
 def layer_castle(img, g):
-    castle(img, p, GROUND_Y - 16, [(68, 67, 18, "wall"), (82, 11, 46, "spire"), (116, 9, 33, "spire"),
-                                   (0, 28, 13, "wall"), (9, 8, 31, "spire")])
+    castle(img, p, GROUND_Y - 16, CASTLE)
 
 
 def layer_ground(img, g):
@@ -429,7 +489,7 @@ def layer_player(img, g):
 
 def layer_ui(img, g):
     for i in range(3):
-        heart(img, p, 7 + i * 8, 8, 2)
+        heart(img, p, HEART_XY[0] + i * 8, HEART_XY[1], 2)
 
 
 LAYER_FUNCS = [None, layer_moon, layer_castle, layer_ground, layer_bat, layer_player, layer_ui]
@@ -530,6 +590,7 @@ def _is_hi(w, hi):
     return any(w == h or strip(w) == strip(h) for h in hi)
 
 
+@safe_zone.tracked("yazı kutusu")
 def draw_textbox(img, f):
     c = last("text", f)
     if c is None or not c["lines"]:
@@ -555,6 +616,7 @@ def draw_textbox(img, f):
 
 
 # ---- bölüm başlığı kartı (32 punto): bölüm başında 1 vuruş
+@safe_zone.tracked("bölüm başlığı")
 def draw_title_card(img, f):
     c = last("chapter", f)
     if c is None or c["number"] is None or section(f) == "speedup":
@@ -566,7 +628,7 @@ def draw_title_card(img, f):
     tw = text_width(text, "title", 32)
     pop = -2 if age < 3 else (-1 if age < 6 else 0)
     layer = img.copy()
-    draw_text(layer, (W // 2 - tw // 2, 222 + pop), text, p["accent"], "title", 32,
+    draw_text(layer, (W // 2 - tw // 2, TITLE_Y + pop), text, p["accent"], "title", 32,
               outline=p["bg0"], shadow=p["main"])
     if age > 20:  # son 10 karede Bayer desenle dağıl
         k = (age - 20) / 10
@@ -576,6 +638,7 @@ def draw_title_card(img, f):
     img.paste(layer)
 
 
+@safe_zone.tracked("süre çubuğu")
 def draw_budget(img, f):
     c = last("budget", f)
     if c is None or not c["on"]:
@@ -588,8 +651,9 @@ def draw_budget(img, f):
         done, _ = loops_done(f)
         text = f"DÖNGÜ {done + 1}"
         tw = text_width(text, "title", 16) + 8
-        ImageDraw.Draw(img).rectangle((W - 16 - tw, 179, W - 16, 199), fill=p["bg0"], outline=p["mid"])
-        draw_text(img, (W - 12 - tw, 180), text, p["accent"], "title", 16)
+        x1, y0 = (SAFE[2], 219) if SAFE_L else (W - 16, 179)
+        ImageDraw.Draw(img).rectangle((x1 - tw, y0, x1, y0 + 20), fill=p["bg0"], outline=p["mid"])
+        draw_text(img, (x1 + 4 - tw, y0 + 1), text, p["accent"], "title", 16)
     return cur
 
 
@@ -601,13 +665,18 @@ def draw_chapter(img, f, cur):
         if c is None or c["number"] is None or section(f) in ("hook", "realtime", "loop", "twist"):
             return
         n, t = c["number"], c["title"]
-    chapter_tag(img, p, n, t, xy=(6, H - 6 - HUD_H - 2))
+    if SAFE_L:   # yazı kutusu ile süre çubuğu arası, solda ("temsili" notu sağda)
+        chapter_tag(img, p, n, t, xy=(SAFE[0], 165))
+    else:
+        chapter_tag(img, p, n, t, xy=(6, H - 6 - HUD_H - 2))
 
 
+@safe_zone.tracked("filigran")
 def draw_watermark(img):
     t = "@Gwynbleiddev"
     tw = text_width(t, "body", 16)
-    draw_text(img, (W - 6 - tw, H - 24), t, p["light"], "body", 16, outline=p["bg0"])
+    x1 = SAFE[2] - 1 if SAFE_L else W - 6
+    draw_text(img, (x1 - tw, WATERMARK_Y), t, p["light"], "body", 16, outline=p["bg0"])
 
 
 # ---- bölümlere özel katmanlar
@@ -632,13 +701,16 @@ def draw_update_overlays(img, f, g):
         hitbox_outline(img, p, (mx0, my0, mx1, my1), blink)
         hitbox_outline(img, p, bat_box(g), blink)
     if MAIN.last("arrow_v", f) is not None:
-        vector_arrow(img, p, (cx + 6, my0 + 4), (26, -36), "HIZ")
+        vector_arrow(img, p, (cx + 6, my0 + 4), ARROW_V, "HIZ")
     if MAIN.last("arrow_g", f) is not None:
         # sağ yanda, aşağı: alttaki bölüm etiketine çarpmasın
-        vector_arrow(img, p, (mx1 + 5, my0 + 6), (0, 24), "YERÇEKİMİ", role="main2")
+        vector_arrow(img, p, (mx1 + 5, my0 + (2 if SAFE_L else 6)), ARROW_G, "YERÇEKİMİ", role="main2")
     if MAIN.last("bubble", f) is not None:
         x, y = to_screen(*bat_pos(g))
-        thought_bubble(img, p, "HEDEF: OYUNCU", (x + 4, y - 12))
+        if SAFE_L:
+            thought_bubble(img, p, "HEDEF: OYUNCU", (x + 8, y - 6), box_xy=(150, 226), max_w=84)
+        else:
+            thought_bubble(img, p, "HEDEF: OYUNCU", (x + 4, y - 12))
 
 
 def draw_input_overlays(img, f):
@@ -646,29 +718,33 @@ def draw_input_overlays(img, f):
         return
     kc = last("key", f)
     pressed = kc is not None and f - kc.frame < 24
-    key_icon(img, p, 196, 440, "Z", pressed=pressed)
+    key_icon(img, p, KEY_XY[0], KEY_XY[1], "Z", pressed=pressed)
     if last("callout", f) is not None:
-        callout_label(img, p, "TUŞ: ZIPLA", (205, 440), box_xy=(130, 396))
+        callout_label(img, p, "TUŞ: ZIPLA", CALLOUT_TARGET, box_xy=CALLOUT_BOX)
 
 
+@safe_zone.tracked("TEKRAR şeması")
 def strip_cards(img, f, g):
     """Takılma: ekrana aynı (eski) kare iki kez gelir."""
     if last("strip", f) is None or section(f) != "twist":
         return
-    thumb = scene(g).crop((16, 300, 136, 380)).resize((60, 40), Image.NEAREST)
+    thumb = scene(g).crop(STRIP_CROP).resize((60, STRIP_H), Image.NEAREST)
     d = ImageDraw.Draw(img)
-    for i, (x, label) in enumerate(((42, "16,7 ms"), (168, "33,3 ms"))):
-        y = 226
-        d.rectangle((x - 2, y - 2, x + 61, y + 41), fill=p["bg0"], outline=p["main2"] if i else p["mid"])
+    xa, xb = STRIP_XS
+    for i, (x, label) in enumerate(((xa, "16,7 ms"), (xb, "33,3 ms"))):
+        y = STRIP_Y
+        d.rectangle((x - 2, y - 2, x + 61, y + STRIP_H + 1), fill=p["bg0"], outline=p["main2"] if i else p["mid"])
         img.paste(thumb, (x, y))
-        draw_text(img, (x + 30 - text_width(label, "title", 16) // 2, y + 42), label, p["light"], "title", 16,
+        draw_text(img, (x + 30 - text_width(label, "title", 16) // 2, y + STRIP_H + 2), label, p["light"], "title", 16,
                   outline=p["bg0"])
     t = "TEKRAR"
     tw = text_width(t, "title", 16) + 8
-    d.rectangle((168 + 30 - tw // 2, 204, 168 + 30 + tw // 2, 224), fill=p["main2"], outline=p["bg0"])
-    draw_text(img, (168 + 34 - tw // 2, 205), t, p["light"], "title", 16)
-    ImageDraw.Draw(img).line((106, 246, 160, 246), fill=p["light"])            # ok: 1. kareden 2.ye
-    ImageDraw.Draw(img).polygon([(160, 242), (165, 246), (160, 250)], fill=p["light"])
+    ty = STRIP_TAG_Y
+    d.rectangle((xb + 30 - tw // 2, ty, xb + 30 + tw // 2, ty + 20), fill=p["main2"], outline=p["bg0"])
+    draw_text(img, (xb + 34 - tw // 2, ty + 1), t, p["light"], "title", 16)
+    ay = STRIP_Y + STRIP_H // 2                                              # ok: 1. kareden 2.ye
+    ImageDraw.Draw(img).line((xa + 64, ay, xb - 8, ay), fill=p["light"])
+    ImageDraw.Draw(img).polygon([(xb - 8, ay - 4), (xb - 3, ay), (xb - 8, ay + 4)], fill=p["light"])
 
 
 def glitch_shift(img, f):
@@ -713,23 +789,27 @@ def main_frame(f):
     draw_textbox(img, f)
     b = last("badge", f)
     if b:
-        hud_badge(img, p, b["text"], b["icon"])
+        hud_badge(img, p, b["text"], b["icon"], xy=BADGE_XY)
     fc = last("fps", f)
     if fc and fc["value"]:
-        fps_counter(img, p, fc["value"], xy=(W - 6 - text_width("60 FPS", "title", 16) - 8, 6))
+        fps_counter(img, p, fc["value"], xy=FPS_XY)
     draw_chapter(img, f, cur)
     draw_watermark(img)
     x2 = last("x2", f)
     if x2 is not None and sec_ == "speedup" and f - x2.frame < 24:
-        x2_flash(img, p, (f - x2.frame) / 24, center=(W // 2, 270))
+        x2_flash(img, p, (f - x2.frame) / 24, center=X2_CENTER)
     return glitch_shift(img, f)
 
 
 # ---- INTRO: oyun 3 kez takılır, fps sayacı düşer; başlık en baştan ekranda
+@safe_zone.tracked("intro başlığı")
 def draw_intro_title(img, f):
     c = CUES.last("intro_title", f)
-    y = 92
-    for line in c["lines"]:
+    y = INTRO_TITLE_Y
+    lines = c["lines"]
+    if INTRO_MAX_W:  # v3: kutuya sığmayan satırı kelimelere böl ("Oyunlar neden" 226 px > 223)
+        lines = [w for l in lines for w in ([l] if text_width(l, "title", 32) <= INTRO_MAX_W else l.split())]
+    for line in lines:
         words = line.split()
         x = W // 2 - text_width(line, "title", 32) // 2
         for w in words:
@@ -756,7 +836,7 @@ def intro_frame(f):
     img = scene(intro_g(f)).copy()
     draw_intro_title(img, f)
     w = text_width("60 FPS", "title", 16) + 8
-    fps_counter(img, p, intro_fps(f), xy=(W - 6 - w, H - 28 - HUD_H))   # sağ alt, imzanın üstü
+    fps_counter(img, p, intro_fps(f), xy=INTRO_FPS_XY)   # v2: sağ alt, imzanın üstü; v3: sağ üst
     draw_watermark(img)
     return img
 
@@ -787,7 +867,7 @@ def outro_frame(f):
     if c is None:
         return base
     win = outro_window(OUTRO_TITLE, OUTRO_SUB, outro_expression(o), p=p, size=(W, H),
-                       hi=OUTRO_HI, base=base)
+                       hi=OUTRO_HI, base=base, area=OUTRO_AREA)
     kk = clamp01((f - c.frame) / (c["end"] - c.frame))
     return pixel_wipe(base, win, ease_in_out(kk)) if kk < 1 else win
 
@@ -815,42 +895,63 @@ PREVIEW = [(n, f + INTRO) for n, f in [("hook", 40), ("dondur", at(3, 3)), ("gir
            ("loop: son kare", TOTAL - 1), ("loop: ilk kare", 0)]]   # ana bölüm (v1 önizlemesi)
 
 
-def preview(items=None, name="preview_v2"):
-    items = items or PREVIEW_V2
-    cols, z = 6, 1
-    tiles = []
-    for name_, f in items:
-        im = upscale(frame(f), z)
-        card = Image.new("RGB", (im.width, im.height + 22), (14, 14, 16))
-        card.paste(im, (0, 0))
-        draw_text(card, (2, im.height + 2), f"{name_}  f{f} {f / FPS:.2f}s", (230, 225, 215), "body", 16)
-        tiles.append(card)
-    rows = [tiles[i:i + cols] for i in range(0, len(tiles), cols)]
-    cw, ch = tiles[0].width + 8, tiles[0].height + 8
-    sheet = Image.new("RGB", (cols * cw + 8, len(rows) * ch + 8), (14, 14, 16))
-    for r, row in enumerate(rows):
-        for c_, t in enumerate(row):
-            sheet.paste(t, (8 + c_ * cw, 8 + r * ch))
-    out = output_path(f"{VIDEO_ID}/{name}_sheet.png")
-    sheet.save(out)
-    for _, f in items:  # tek tek 2x kareler (yakından bakmak için)
-        upscale(frame(f), 2).save(output_path(f"{VIDEO_ID}/{name}/f{f:04d}.png"))
-    return out
+def tracked_frame(f):
+    """frame(f) + güvenli alan kaydı (yazı/HUD öğelerinin kutuları)."""
+    safe_zone.begin_frame(f)
+    try:
+        return frame(f)
+    finally:
+        safe_zone.end_frame()
+
+
+def preview(items=None, name=None):
+    """Önizleme sayfası + '_safe' kopyası (güvenli kutu çizgisi, kapalı alanlar koyu bant;
+    sadece kontrol için, final render'a girmez). Sonunda güvenli alan uyarılarını yazar."""
+    items = items or (PREVIEW_V2 + PREVIEW if SAFE_L else PREVIEW_V2)
+    name = name or f"preview_{VERSION}"
+    safe_zone.reset()
+    frames = [(n, f, tracked_frame(f)) for n, f in items]
+    outs = []
+    for suffix, fx_ in (("", lambda im: im), ("_safe", safe_zone.overlay)):
+        tiles = []
+        for name_, f, im in frames:
+            im = fx_(im)
+            card = Image.new("RGB", (im.width, im.height + 22), (14, 14, 16))
+            card.paste(im, (0, 0))
+            draw_text(card, (2, im.height + 2), f"{name_}  f{f} {f / FPS:.2f}s", (230, 225, 215), "body", 16)
+            tiles.append(card)
+        cols = 6
+        rows = [tiles[i:i + cols] for i in range(0, len(tiles), cols)]
+        cw, ch = tiles[0].width + 8, tiles[0].height + 8
+        sheet = Image.new("RGB", (cols * cw + 8, len(rows) * ch + 8), (14, 14, 16))
+        for r_, row in enumerate(rows):
+            for c_, t in enumerate(row):
+                sheet.paste(t, (8 + c_ * cw, 8 + r_ * ch))
+        out = output_path(f"{VIDEO_ID}/{name}{suffix}_sheet.png")
+        sheet.save(out)
+        outs.append(out)
+        for _, f, im in frames:  # tek tek 2x kareler (yakından bakmak için)
+            upscale(fx_(im), 2).save(output_path(f"{VIDEO_ID}/{name}/f{f:04d}{suffix}.png"))
+    safe_zone.check(strict="--strict-safe" in sys.argv)
+    return outs
 
 
 def render_video():
-    silent = output_path(f"{VIDEO_ID}/video_silent_v2.mp4")
+    silent = output_path(f"{VIDEO_ID}/video_silent_{VERSION}.mp4")
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
            "-s", f"{W * K}x{H * K}", "-r", str(FPS), "-i", "-",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
            # 1080x1920 @ 60 fps level 4.1'in sınırını aşar (saniyedeki makroblok); 4.2 gerekir
            "-profile:v", "high", "-level", "4.2", "-movflags", "+faststart", silent]
+    safe_zone.reset()
     pr = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     for f in range(FULL):
-        pr.stdin.write(crt_finish(upscale(frame(f), K), K).tobytes())
+        pr.stdin.write(crt_finish(upscale(tracked_frame(f), K), K).tobytes())
     pr.stdin.close(); pr.wait()
+    # taşma varsa ve --strict-safe verildiyse burada durur: son MP4 üretilmez
+    safe_zone.check(strict="--strict-safe" in sys.argv)
     stems = render_audio()
-    final = output_path(f"{VIDEO_ID}/{VIDEO_ID}_v2.mp4")   # v1'in üzerine yazmaz
+    final = output_path(f"{VIDEO_ID}/{VIDEO_ID}_{VERSION}.mp4")   # eski sürümlerin üzerine yazmaz
     mux(silent, stems["mix"], final)
     return final
 

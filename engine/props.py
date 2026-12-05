@@ -121,6 +121,7 @@ def crt(img, p, box, on=1.0, t=0.0, screen_fill=None):
         dither_gradient(img, (sx0, sy0, sx1 + 1, sy1 + 1), p["bg1"], p["bg2"])
     return (sx0, sy0, sx1, sy1)
 
+@tracked("y2k_window")
 def y2k_window(img, p, box, bar_h=9, tail=None):
     """2000'ler arayüz penceresi: krom çerçeve, başlık çubuğu, üç düğme. İç kutuyu döndürür.
     tail: (taban_x, uç_x, uç_y) verilirse alt kenardan o noktaya konuşma oku çizilir."""
@@ -352,6 +353,7 @@ def _icon(img, p, kind, x, y, role="accent"):
         return 7
     return 0
 
+@tracked("hud_badge")
 def hud_badge(img, p, text, icon="play", xy=(6, 6)):
     """Sol üst rozet: '▶ GERÇEK HIZ', '❚❚ 720 KAT YAVAŞ'. icon: play/pause/ff/rec ya da
     ▶/❚❚/▶▶/● sembolü ya da None. Kutuyu döndürür."""
@@ -364,6 +366,7 @@ def hud_badge(img, p, text, icon="play", xy=(6, 6)):
         _icon(img, p, icon, x + 5, y + 6)
     return box
 
+@tracked("chapter_tag")
 def chapter_tag(img, p, number, text, xy=None):
     """Sol alt bölüm etiketi: bordo kutuda '01', yanında bölüm adı, altında amber çizgi."""
     W, H = img.size
@@ -374,6 +377,7 @@ def chapter_tag(img, p, number, text, xy=None):
     ImageDraw.Draw(img).rectangle((nb[0], y + HUD_H, tb[2], y + HUD_H + 1), fill=p["accent"])
     return (nb[0], y, tb[2], y + HUD_H + 1)
 
+@tracked("budget_bar")
 def budget_bar(img, p, segments, max_ms=33.4, overflow=True, xy=(16, 200), w=238,
                budget_ms=16.7, tag="temsili", h=10):
     """Kare süresi çubuğu. segments: [(ms, rol)] ya da [(ms, rol, ad)] (ad çizilmez, okunurluk
@@ -411,6 +415,7 @@ def budget_bar(img, p, segments, max_ms=33.4, overflow=True, xy=(16, 200), w=238
         draw_text(img, (x + w - text_width(tag, "body", 16), y - 19), tag, p["mid"], "body", 16)
     return (x - 1, y - 1, x + w + 1, y + h + 18)
 
+@tracked("callout_label")
 def callout_label(img, p, text, target_xy, box_xy=None, role="accent"):
     """Bir parçayı gösteren etiket: hedefte halka, oradan kutuya kesikli çizgi, kutuda yazı.
     box_xy verilmezse kutu hedefin sol üstüne konur (tuvalden taşmayacak şekilde)."""
@@ -431,6 +436,7 @@ def callout_label(img, p, text, target_xy, box_xy=None, role="accent"):
 
 _ARROWS = {"←": (-1, 0), "→": (1, 0), "↑": (0, -1), "↓": (0, 1)}
 
+@tracked("key_icon")
 def key_icon(img, p, x, y, label, pressed=False):
     """Basılabilen tuş: kemik renkli yüz, altında 3 px tuş yüksekliği. Basılınca yüz 2 px
     aşağı iner, amber olur. Ok tuşları (←→↑↓) elle çizilir. Kutuyu döndürür."""
@@ -457,6 +463,7 @@ def key_icon(img, p, x, y, label, pressed=False):
         draw_text(img, (x + (w - tw) // 2, y + sink), label, ink, "title", 16)
     return (x - 1, y - 1, x + w, y + fh + 3)
 
+@tracked("vector_arrow")
 def vector_arrow(img, p, start, vec, label=None, role="accent"):
     """Fizik oku: start noktasından vec kadar (piksel). Hız için 'accent', yerçekimi için
     'main2' önerilir. 2 px gövde, siyah kontur, üçgen uç. label uçta küçük kutuda yazar."""
@@ -491,6 +498,7 @@ def hitbox_outline(img, p, rect, blink=True):
         d.line((cx, cy, cx + 3 * sx, cy), fill=col)
         d.line((cx, cy, cx, cy + 3 * sy), fill=col)
 
+@tracked("thought_bubble")
 def thought_bubble(img, p, text, anchor, box_xy=None, max_w=140):
     """Pixel düşünce balonu: kenarları tümsekli bulut + düşünen kafaya inen 3 küçük daire.
     anchor: düşünen kafanın tepesi. box_xy verilmezse balon anchor'ın sağ üstüne konur."""
@@ -518,6 +526,7 @@ def thought_bubble(img, p, text, anchor, box_xy=None, max_w=140):
         draw_text(img, (bx + (w - text_width(l, "body", 16)) // 2, by + 3 + i * 14), l, ink, "body", 16)
     return (bx, by, bx + w, by + h)
 
+@tracked("buffer_frame")
 def buffer_frame(img, p, rect, label, role="moon"):
     """Kesikli çerçeve + sol üstte etiket sekmesi: 'ARKA TAMPON' gibi. Y2K soğuk tonda."""
     _dashed_rect(img, rect, p[role], 3, 2)
@@ -535,6 +544,7 @@ def _x2_two():
     m.putdata([255 if c == "#" else 0 for r in rows for c in r])
     return m
 
+# x2_flash izlenmez: ışınlar ve parlama ekran efekti; içindeki "X" yazısı draw_text ile izlenir
 def x2_flash(img, p, t, center=None):
     """Kısa 'X2' flaşı. t: 0..1 ilerleme (ör. 10 karede bir cue'nun yaşı / 10).
     0-0.15: ekran dither'lı parlar; 0-0.2: yazı 2 px zıplar; 0.6 sonrası yazı Bayer
@@ -573,6 +583,7 @@ def x2_flash(img, p, t, center=None):
     else:
         img.paste(layer)
 
+@tracked("fps_counter")
 def fps_counter(img, p, value, xy=None, warn=30):
     """Sağ alt kare hızı sayacı. 'warn' altına düşünce bordo olur."""
     W, H = img.size

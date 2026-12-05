@@ -6,6 +6,7 @@ En sonda "nearest neighbor" ile büyütülür; böylece pikseller keskin kalır.
 from PIL import Image, ImageDraw, ImageFont
 import numpy as np
 import math, os
+from .safe_zone import tracked   # güvenli alan ölçümü (kayıt kapalıyken etkisiz)
 
 # Yollar bu dosyanın konumundan bulunur; komut hangi klasörden çalıştırılırsa çalıştırılsın aynı kalır.
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -144,6 +145,7 @@ def _override(kind, size, ch):
 def text_width(s, kind="body", size=8, spacing=0):
     return int(sum(_pick(kind, size, c).getlength(c) + spacing for c in s) - spacing)
 
+@tracked("yazı")
 def draw_text(img, xy, s, color, kind="body", size=8, shadow=None, outline=None,
               spacing=0, center=False):
     """Kenarı yumuşatılmamış (fontmode '1') pixel yazı. shadow/outline renk alır."""

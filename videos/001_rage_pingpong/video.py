@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from engine.props import *
 from engine.end_card import end_card
+from engine import safe_zone
 
 VIDEO_ID = Path(__file__).resolve().parent.name  # klasör adı çıktı dosyasının adı olur
 _args = [a for a in sys.argv[1:] if not a.startswith("--")]  # --preview palet adı sanılmasın
@@ -206,10 +207,15 @@ def render(out=None, preview_times=None):
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
            "-profile:v", "high", "-level", "4.1", "-movflags", "+faststart", out]
     pr = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    safe_zone.reset()
     for i in range(int(DUR * FPS)):
-        big = crt_finish(upscale(frame(i / FPS), K), K)
+        safe_zone.begin_frame(i)            # yazı/HUD kutularını ölç (pikselleri değiştirmez)
+        small = frame(i / FPS)
+        safe_zone.end_frame()
+        big = crt_finish(upscale(small, K), K)
         pr.stdin.write(big.tobytes())
     pr.stdin.close(); pr.wait()
+    safe_zone.check(strict="--strict-safe" in sys.argv)
     print(out)
 
 if __name__ == "__main__":

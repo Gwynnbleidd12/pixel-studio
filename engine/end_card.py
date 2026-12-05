@@ -1,6 +1,7 @@
 """Her videonun ortak kapanış ekranı: maskot + kanal adı + veda."""
 from .props import *
 from .mascot import draw_mascot
+from . import safe_zone
 
 CHANNEL = "Gwynbleiddev"
 FAREWELL = ["Gününüz", "güzel", "geçsin"]
@@ -49,7 +50,7 @@ def _wrap_words(words, max_w, size=16):
 
 
 def outro_window(title, subtitle, mascot_expression="smirk", p=None, size=(270, 480), hi=(),
-                 top=118, base=None):
+                 top=118, base=None, area=None):
     """Yeniden kullanılabilir kapanış: banner'daki Y2K pencere çerçevesi içinde 32 punto
     başlık, pencerenin altında v3 maskot büstü (2x), en altta 16 punto alt yazı.
 
@@ -57,15 +58,38 @@ def outro_window(title, subtitle, mascot_expression="smirk", p=None, size=(270, 
       (ör. önce blink, sonra smirk); fonksiyonun kendisi zamandan bağımsız.
     hi: alt yazıda amber yazılacak ifadeler (ör. ("takip et",)).
     base: altına çizilecek arka plan (RGB). Yoksa bg0 dolu tuval.
+    area: (x0, y0, x1, y1) verilirse her şey bu kutuya sığdırılır ve dikeyde ortalanır
+      (ör. safe_zone.SAFE). None: eski yerleşim (tuval genişliği, 'top').
     Döndürür: yeni RGB resim. Açılış geçişi için çağıran kod pixel_wipe(base, sonuç, k) yapar.
     """
     p = p or pal("blood_coal")
     W, H = size
-    cx = W // 2
     img = base.copy() if base is not None else Image.new("RGB", size, p["bg0"])
-    # pencere: başlığa göre genişler, kenarlarda en az 12 px boşluk
+    before = np.array(img) if safe_zone._frame is not None else None
+    safe_zone._depth += 1          # içteki yazı/pencere çağrıları ayrı kayıt olmasın
+    try:
+        _outro_draw(img, p, title, subtitle, mascot_expression, hi, top, area, W)
+    finally:
+        safe_zone._depth -= 1
+    if before is not None:   # güvenli alan kaydı: pencere + maskot + alt yazının kutusu
+        box_ = safe_zone._bbox(before, np.array(img))
+        if box_ is not None:
+            safe_zone.report("outro_window", box_)
+    return img
+
+
+def _outro_draw(img, p, title, subtitle, mascot_expression, hi, top, area, W):
     tw = text_width(title, "title", 32)
-    bw = min(W - 24, max(160, tw + 32))
+    if area is None:
+        cx, max_w = W // 2, W - 24
+        bw = min(W - 24, max(160, tw + 32))        # kenarlarda en az 12 px boşluk
+    else:
+        ax0, ay0, ax1, ay1 = area
+        cx, max_w = (ax0 + ax1 + 1) // 2, ax1 - ax0 + 1
+        bw = min(max_w - 1, max(160, tw + 16))
+        n_lines = len(_wrap_words(subtitle.split(), max_w))
+        total = (9 + 42) + 10 + 112 + 10 + n_lines * 18
+        top = ay0 + (ay1 - ay0 + 1 - total) // 2
     box = (cx - bw // 2, top, cx + bw // 2, top + 9 + 42)
     ix0, iy0, ix1, iy1 = y2k_window(img, p, box)
     draw_text(img, (cx, iy0 + 2), title, p["light"], "title", 32, shadow=p["main"], center=True)
@@ -76,11 +100,10 @@ def outro_window(title, subtitle, mascot_expression="smirk", p=None, size=(270, 
     # alt yazı, gerekirse iki satır; vurgulu ifadelerin kelimeleri amber
     hot = {w for h in hi for w in h.split()}
     y = my + 122
-    for line in _wrap_words(subtitle.split(), W - 24):
+    for line in _wrap_words(subtitle.split(), max_w):
         x = cx - text_width(" ".join(line), "title", 16) // 2
         for w in line:
             col = p["accent"] if w.strip(".,!?") in hot or w in hot else p["light"]
             draw_text(img, (x, y), w, col, "title", 16, outline=p["bg0"])
             x += text_width(w + " ", "title", 16)
         y += 18
-    return img

@@ -60,7 +60,7 @@ def video002_main():
     """Video 002'nin ANA bölümü (intro'dan sonraki 2160 kare). Referans v1'in (intro/outro
     eklenmeden önceki) kareleri: intro/outro değişse bile bu bölüm hiç değişmemeli."""
     old_argv = sys.argv
-    sys.argv = ["video.py", "--none"]
+    sys.argv = ["video.py", "--none", "--layout", "v2"]   # v2 yerleşimi: yayınlanmış sürüm
     try:
         mod = runpy.run_path(str(ROOT / "videos/002_frame_budget/video.py"), run_name="regression")
     finally:
