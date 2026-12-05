@@ -69,7 +69,6 @@ def song_bars():
 def music():
     x = Song(song_bars(), bpm=120).render(loop=True)
     spf_ = SPF
-    x = fx.drop_beat(x, B(2, 3) * spf_, bar(1) // 2 * spf_, smooth=0.004)   # donma: müzik kesilir
     x = fx.drop_beat(x, B(10, 3) * spf_, beat(1) * spf_, smooth=0.004)     # 1 vuruş tam sessizlik
     return x
 
@@ -116,11 +115,12 @@ def T(frame, text):
     return cue(frame, "text", sound=None, text=text)
 
 
-def intro_sfx(f0, skip=0):
+def intro_sfx(f0, skip=0, end=120):
     """İntro sesleri (ölçü 1-2 ve 29'da tekrar): oyuncunun sabit motoru, arkadan gelen
-    rakibin tizleşen motoru, uçarken ıslık, geçerken whoosh. Hepsi donmadan (f0 + 90) önce
-    biter. skip: tekrarda intronun ilk 'skip' karesi atlanır (motorlar oradan başlar)."""
-    sec_ = (90 - skip) / FPS
+    rakibin tizleşen motoru, uçarken ıslık, geçerken whoosh. Motorlar 'end' karesine kadar
+    sürer. skip: tekrarda intronun ilk 'skip' karesi atlanır (motorlar oradan başlar).
+    end: motorların susacağı kare (f0'a göre); introda 3. ölçüye kadar sürer, durmaz."""
+    sec_ = (end - skip) / FPS
     return [
         cue(f0 + skip, "engine_player", sound=lambda: sfx.engine_loop(1.0, sec_), gain=0.35, pan=0.1),
         cue(f0 + skip, "engine_rival", sound=lambda: sfx.engine_loop((1.1 + 1.5 * skip / 90, 2.6), sec_, base=62, seed=47),
@@ -137,7 +137,7 @@ CUES = Cues([
     T(0, "Yarış oyunu oynarken hiç..."),
     T(B(1, 3), "...arkandaki bir rakip uçarak sana yetişti mi?"),
     T(B(2, 3), "Tesadüf değil."),
-    cue(B(2, 3), "freeze", sound="tick", bus="ticks", gain=0.9),
+    cue(B(2, 3), "glow", sound=None),                 # gizli lastik bir an parlar (video akmaya devam eder)
     # 3: yukarıdan bakış
     T(B(3), "Gel, yukarıdan bakalım."),
     cue(B(3), "camera_up", sound="whoosh_pass", gain=0.6),
@@ -214,7 +214,7 @@ CUES = Cues([
     cue(B(27), "pad", sound=lambda: pad(4.0), gain=0.45, bus="music"),
     # 29: son saniye tekrar
     cue(B(29), "replay", sound=None),
-    *intro_sfx(B(29) - 30, skip=30),
+    *intro_sfx(B(29) - 30, skip=30, end=90),
     T(B(29), "Şimdi o son saniyeye bir daha bak."),
     # 30-31: kapanış
     cue(B(30), "outro", sound="chime", gain=0.8),
@@ -260,18 +260,14 @@ WATERMARK_Y = 452
 CHOICE = (17, 150, 239, 222)            # seçim panelleri (ortada 34 px maskot boşluğu)
 EXIT = S["exit_frames"]
 CH_SHOW = 45                             # bölüm etiketi kaç kare görünür (3 öğe kuralı: kısa)
-FREEZE = B(2, 3)                         # 90: donma
+FREEZE = B(2, 3)                         # 90: "Tesadüf değil." ve gizli lastiğin parladığı an (donma yok)
 OUTRO = B(30)
 TEXT_CUES = [c for c in CUES if c.kind == "text"]
 
 
 def g_time(f):
-    """Sahne zamanı: donmada durur (90-119), sonra kaldığı yerden devam eder."""
-    if f < FREEZE:
-        return f
-    if f < B(3):
-        return FREEZE
-    return f - (B(3) - FREEZE)
+    """Sahne zamanı: video hiç durmaz, kare ile aynı."""
+    return f
 
 
 def visible(f, spans):
@@ -345,7 +341,9 @@ def intro_rel(g):
         return -175
     if g < 75:
         return tween(g, 30, 75, -175, -12, "ease_in")
-    return tween(g, 75, 90, -12, 44, "ease_out")
+    if g < 90:
+        return tween(g, 75, 90, -12, 44, "ease_out")
+    return tween(g, 90, 120, 44, 96, "linear")          # geçtikten sonra uzaklaşmaya devam eder
 
 
 def side_layout(f):
@@ -353,10 +351,9 @@ def side_layout(f):
     replay = B(29) <= f < OUTRO
     if f < B(3) or replay:
         g = 30 + (f - B(29)) if replay else g_time(f)
-        g = min(g, FREEZE)
         rel = intro_rel(g)
-        speed = 1.0 if 32 <= g < 90 else 0.35
-        fin = tween(g, 0, 90, 340, 168, "linear")
+        speed = 1.0 if 32 <= g < 90 else (0.6 if g < 120 else 0.35)
+        fin = 340 - g * 172 // 90                       # yol hızıyla kayar
         return g, [("bat", PX + rel, 0), ("coffin", PX, 1)], speed, fin, True
     g = g_time(f)
     K_ = 420
@@ -397,7 +394,7 @@ def scene(f):
 
 
 def rubber_side(img, placed, g, strong):
-    """Yandan görünümde yarasa ile oyuncu arasındaki gizli lastik (intro donması, tekrar)."""
+    """Yandan görünümde yarasa ile oyuncu arasındaki gizli lastik (intro: "Tesadüf değil." anı, tekrar)."""
     k = {kind: (x, y) for kind, x, y in placed}
     if "bat" not in k or "coffin" not in k:
         return
@@ -552,7 +549,7 @@ def outro_frame(f):
 
 def main_frame(f):
     img, placed, info, intro, g = scene(f)
-    # gizli lastik: intro donmasında bir an parlar; tekrarda baştan sona görünür
+    # gizli lastik: "Tesadüf değil." anında bir an parlar (video akar); tekrarda baştan sona görünür
     if FREEZE <= f < FREEZE + 15:
         rubber_side(img, placed, g, strong=(f - FREEZE) % 6 < 3)
     if B(29) <= f < OUTRO:
@@ -622,7 +619,7 @@ def frame(f):
 
 
 # ---- çıktı
-PREVIEW = [("1 ilk kare", 0), ("1 uçuş", 60), ("2 donma", FREEZE + 2), ("3 yukarı", B(3) + 20),
+PREVIEW = [("1 ilk kare", 0), ("1 uçuş", 60), ("2 tesadüf değil", FREEZE + 2), ("3 yukarı", B(3) + 20),
            ("4 öne geçtin", B(4) + 40), ("6 gerilir", B(7) + 10), ("8 geride", B(9) + 20), ("10 odak", B(10) + 30),
            ("11 başlık", B(11) + 8), ("11 başlık tam", B(11) + 45), ("12 patent", B(12) + 20), ("13 mühür", B(13) + 25),
            ("14 hedefler", B(15) + 10), ("16 oklar", B(17) + 30), ("18 baş rakip", B(19)), ("20 kutular", B(20) + 25),

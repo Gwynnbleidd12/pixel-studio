@@ -7,7 +7,7 @@ Ekran metinleri aşağıdaki gibi, değiştirilmeden kullanılır.
 
 | Ölçü · sn | Görüntü | Ekran metni | Ses |
 |---|---|---|---|
-| 1-2 · 0-4 | PARLAK İLK KARE (kare 0'dan dolu ve hareketli): coffin_kart önde, finish_line yaklaşıyor, bayraklar yanıp sönüyor. Arkadaki bat_kart amber hız çizgileriyle bir anda uçarak dibine geliyor, son saniyede geçiyor. 2. ölçünün 3. vuruşunda görüntü donuyor, bat_kart'ın arkasında gizli lastik çizgisi bir an parlıyor. | Kare 0: "Yarış oyunu oynarken hiç..." / 1. ölçü 3. vuruş: "...arkandaki bir rakip uçarak sana yetişti mi?" / 2. ölçü 3. vuruş: "Tesadüf değil." | Kare 0'da motor sesi, tizleşen engine_loop + whoosh_pass, whistle; donmada müzik kesilir, tek tick |
+| 1-2 · 0-4 | PARLAK İLK KARE (kare 0'dan dolu ve hareketli): coffin_kart önde, finish_line yaklaşıyor, bayraklar yanıp sönüyor. Arkadaki bat_kart amber hız çizgileriyle bir anda uçarak dibine geliyor, son saniyede geçiyor. 2. ölçünün 3. vuruşunda bat_kart'ın arkasında gizli lastik çizgisi bir an parlıyor (görüntü durmaz). | Kare 0: "Yarış oyunu oynarken hiç..." / 1. ölçü 3. vuruş: "...arkandaki bir rakip uçarak sana yetişti mi?" / 2. ölçü 3. vuruş: "Tesadüf değil." | Kare 0'da motor sesi, tizleşen engine_loop + whoosh_pass, whistle; müzik kesilmeden devam eder |
 | 3 · 4-6 | Kamera yukarı çıkar, minimap belirir. | "Gel, yukarıdan bakalım." | whoosh, müzik incelir |
 | 4-5 · 6-10 | Maskot öne geçer; aralarında ince lastik (gerginlik ~0.2). | "Diyelim ki öne geçtin." / "Aranızda görünmez bir lastik var." | hafif stretch_creak |
 | 6-7 · 10-14 | Fark açıldıkça lastik gerilir (→1), bordoya döner, rakip hızlanır. | "Açıldıkça lastik geriliyor..." / "...ve rakibi sana doğru çekiyor." | stretch_creak, rakip motoru tizleşir |
