@@ -14,7 +14,7 @@ başlar (saniyede 60 tık = 60 Hz'lik vızıltı). Bu, videoda "saniyede 60 kare
 kulakla anlatmanın yolu: kare hızı arttıkça tıklar bir sese dönüşür.
 """
 import numpy as np
-from .synth import SR, SPF, samples
+from .synth import SR, FPS, spf, samples
 from . import sfx
 
 
@@ -37,11 +37,13 @@ def click_train(r0=2.0, r1=60.0, seconds=8.0, curve="exp", tick=None, rate=None)
 
     Döndürür: (ses, tık_örnekleri)
       tık_örnekleri: her tıkın başladığı örnek. Görüntü tarafı bunu kareye çevirip
-      (örnek // SPF) aynı anda bir şey yakıp söndürebilir. Ses ve görüntü aynı listeden.
+      (örnek // spf(fps)) aynı anda bir şey yakıp söndürebilir. Ses ve görüntü aynı listeden.
     """
-    n = samples(seconds)
     if rate is None:
+        n = samples(seconds)
         rate = rate_curve(r0, r1, n, curve)
+    else:
+        n = len(rate)  # hız dizisi verildiyse uzunluğu o belirler, 'seconds' değil
     tick = sfx.tick() if tick is None else tick
     ph = np.concatenate(([0.0], np.cumsum(rate[:-1]) / SR))  # faz: kaç tık 'geçti'
     # faz tam sayı sınırını geçtiği örnekler: floor(faz) bir arttığı yerler.
@@ -54,6 +56,6 @@ def click_train(r0=2.0, r1=60.0, seconds=8.0, curve="exp", tick=None, rate=None)
     return out[:n], starts
 
 
-def tick_frames(tick_samples):
-    """Tık örneklerini video karelerine çevirir (her kare 1600 örnek)."""
-    return (np.asarray(tick_samples) // SPF).astype(int)
+def tick_frames(tick_samples, fps=FPS):
+    """Tık örneklerini video karelerine çevirir (30 fps'de her kare 1600 örnek)."""
+    return (np.asarray(tick_samples) // spf(fps)).astype(int)

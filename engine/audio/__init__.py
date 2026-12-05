@@ -7,7 +7,7 @@ Kısa kullanım:
     CUES = Cues([cue(0, "music", sound=song.render(), bus="music"), cue(sec(1), "jump")])
     CUES.to_timeline(tl := AudioTimeline()).render_stems(out_dir, total_frames)
 """
-from .synth import SR, FPS, SPF, CEILING, frame_to_sample, midi_to_hz, note
+from .synth import SR, FPS, SPF, CEILING, frame_to_sample, spf, midi_to_hz, note
 from . import synth, sfx, fx
 from .click_train import click_train, tick_frames
 from .sequencer import Song, Bar, PROGRESSION, CHORDS

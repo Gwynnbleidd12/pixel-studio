@@ -20,23 +20,23 @@ Zaman hep KARE cinsinden tam sayı. sec(), beat(), bar() yardımcıları çeviri
 from dataclasses import dataclass, field
 import bisect
 import numpy as np
-from .synth import FPS, SPF
+from .synth import FPS, spf
 from . import sfx as _sfx
 
 
-def sec(s):
+def sec(s, fps=FPS):
     """Saniye -> kare (en yakın)."""
-    return int(round(s * FPS))
+    return int(round(s * fps))
 
 
-def beat(n, bpm=120):
-    """n. vuruş -> kare. 120 BPM'de vuruş = 15 kare."""
-    return n * FPS * 60 // bpm
+def beat(n, bpm=120, fps=FPS):
+    """n. vuruş -> kare. 120 BPM'de vuruş = 15 kare (30 fps), 30 kare (60 fps)."""
+    return n * fps * 60 // bpm
 
 
-def bar(n, bpm=120, beats_per_bar=4):
-    """n. ölçü -> kare. 120 BPM'de ölçü = 60 kare."""
-    return beat(n * beats_per_bar, bpm)
+def bar(n, bpm=120, beats_per_bar=4, fps=FPS):
+    """n. ölçü -> kare. 120 BPM'de ölçü = 60 kare (30 fps), 120 kare (60 fps)."""
+    return beat(n * beats_per_bar, bpm, fps)
 
 
 @dataclass
@@ -127,19 +127,19 @@ class Cues:
         return tl
 
 
-def song_cues(song, start_frame=0, kinds=("kick", "snare")):
+def song_cues(song, start_frame=0, kinds=("kick", "snare"), fps=FPS):
     """Şarkının vuruşlarını SESSİZ cue'lara çevirir (görüntü vuruşa senkron olsun diye).
     Ses zaten şarkının kendisinde; burada sadece 'ne zaman' bilgisi var."""
     out = []
     for pos, name, bar_i, step, m in song.events():
         if name in kinds:
-            out.append(cue(start_frame + pos // SPF, name, sound=None,
-                           bar=bar_i, step=step, offset=pos % SPF))
+            out.append(cue(start_frame + pos // spf(fps), name, sound=None,
+                           bar=bar_i, step=step, offset=pos % spf(fps)))
     return out
 
 
-def tick_cues(tick_samples, start_frame=0, kind="tick", sound=None, bus="ticks"):
+def tick_cues(tick_samples, start_frame=0, kind="tick", sound=None, bus="ticks", fps=FPS):
     """click_train'in tık konumlarını cue'lara çevirir. sound=None: ses zaten
     click_train dizisinde; bu cue'lar görüntünün tık anlarında yanıp sönmesi için."""
-    return [cue(start_frame + int(s) // SPF, kind, sound=sound, bus=bus, offset=int(s) % SPF)
+    return [cue(start_frame + int(s) // spf(fps), kind, sound=sound, bus=bus, offset=int(s) % spf(fps))
             for s in tick_samples]

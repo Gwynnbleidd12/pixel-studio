@@ -18,7 +18,7 @@ Stem'lere mix ile AYNI kazanç uygulanır; yani stem'leri kurguda üst üste koy
 """
 import os, wave
 import numpy as np
-from .synth import SR, SPF, CEILING, soft_limit, frame_to_sample
+from .synth import SR, FPS, CEILING, soft_limit, frame_to_sample, spf
 
 BUSES = ("music", "sfx", "ticks")
 
@@ -55,7 +55,10 @@ def wav_bytes(stereo):
 
 
 class AudioTimeline:
-    def __init__(self, bus_gain=None):
+    def __init__(self, bus_gain=None, fps=FPS):
+        """fps: videonun kare hızı (30 ya da 60). Kareler bu hıza göre örneğe çevrilir."""
+        self.fps = fps
+        self.spf = spf(fps)
         self.events = []  # (kare, ses, kazanç, pan, bus)
         self.bus_gain = {"music": 0.8, "sfx": 1.0, "ticks": 0.6, **(bus_gain or {})}
 
@@ -67,26 +70,34 @@ class AudioTimeline:
         self.events.append((int(frame), np.asarray(sound, dtype=np.float64), gain, pan, bus, offset))
         return self
 
-    def bus(self, name, total_frames):
-        """Bir bus'ın stereo (n, 2) dizisi; kazançlar uygulanmış, sınırlanmamış."""
-        n = total_frames * SPF
+    def bus(self, name, total_frames, loop=False):
+        """Bir bus'ın stereo (n, 2) dizisi; kazançlar uygulanmış, sınırlanmamış.
+        loop=True: videonun sonunu taşan ses kuyrukları kesilmez, başa sarılır
+        (video döngüde oynarken son karedeki efekt ilk karelerde sönmeye devam eder)."""
+        n = total_frames * self.spf
         out = np.zeros((n, 2))
         for frame, snd, gain, pan, bus, offset in self.events:
             if bus != name:
                 continue
-            a = frame_to_sample(frame) + offset
+            a = frame_to_sample(frame, self.fps) + offset
             if a >= n:
                 continue
-            m = min(len(snd), n - a)
             l, r = pan_gains(pan)
-            out[a:a + m, 0] += snd[:m] * gain * l
-            out[a:a + m, 1] += snd[:m] * gain * r
+            pos = 0
+            while pos < len(snd):
+                m = min(len(snd) - pos, n - a)
+                out[a:a + m, 0] += snd[pos:pos + m] * gain * l
+                out[a:a + m, 1] += snd[pos:pos + m] * gain * r
+                pos += m
+                if not loop:
+                    break
+                a = 0                     # taşan kısım baştan devam eder
         return out * self.bus_gain[name]
 
-    def render(self, total_frames):
+    def render(self, total_frames, loop=False):
         """Bütün bus'ları hesaplar, ortak master kazancını bulur.
         Döndürür: {"music":..., "sfx":..., "ticks":..., "mix":...} stereo diziler."""
-        stems = {b: self.bus(b, total_frames) for b in BUSES}
+        stems = {b: self.bus(b, total_frames, loop) for b in BUSES}
         mix = sum(stems.values())
         peak = np.max(np.abs(mix))
         if peak == 0:
@@ -101,7 +112,7 @@ class AudioTimeline:
             master[b] = soft_limit(stems[b] * drive_gain) * post
         return master
 
-    def render_stems(self, out_dir, total_frames):
+    def render_stems(self, out_dir, total_frames, loop=False):
         """music.wav, sfx.wav, ticks.wav ve mix.wav dosyalarını yazar, yollarını döndürür."""
-        res = self.render(total_frames)
+        res = self.render(total_frames, loop)
         return {k: write_wav(os.path.join(out_dir, f"{k}.wav"), v) for k, v in res.items()}

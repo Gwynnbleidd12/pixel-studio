@@ -24,7 +24,7 @@ ARRANGEMENT: Her ölçü için bir yoğunluk seviyesi seçilir:
 """
 from dataclasses import dataclass, field
 import numpy as np
-from .synth import (SR, SPF, samples, pulse, triangle, sine, noise, adsr, decay, sweep,
+from .synth import (SR, FPS, spf, samples, pulse, triangle, sine, noise, adsr, decay, sweep,
                     bitcrush, highpass, drive, fade, midi_to_hz)
 from . import fx, sfx
 
@@ -116,9 +116,10 @@ class Bar:
 
 
 class Song:
-    def __init__(self, bars, bpm=120, bass_wave="pulse", arp_duty=0.125, gains=None):
+    def __init__(self, bars, bpm=120, bass_wave="pulse", arp_duty=0.125, gains=None, fps=FPS):
         self.bars = [b if isinstance(b, Bar) else Bar(b) for b in bars]
         self.bpm = bpm
+        self.fps = fps  # sadece bar_frame/frames için: ses örnek cinsinden hesaplanır
         self.bass_wave = bass_wave
         self.arp_duty = arp_duty
         self.gains = {**GAINS, **(gains or {})}
@@ -133,8 +134,8 @@ class Song:
         return self.step_sample(i * STEPS)
 
     def bar_frame(self, i):
-        """i. ölçünün başladığı video karesi (120 BPM'de tam olarak i * 60)."""
-        return self.bar_sample(i) // SPF
+        """i. ölçünün başladığı video karesi (120 BPM, 30 fps'de tam olarak i * 60)."""
+        return self.bar_sample(i) // spf(self.fps)
 
     @property
     def length(self):
@@ -143,7 +144,7 @@ class Song:
 
     @property
     def frames(self):
-        return self.length // SPF
+        return self.length // spf(self.fps)
 
     # ------------------------------------------------ notalar
     def chord_of(self, i):

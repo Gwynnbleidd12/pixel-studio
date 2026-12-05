@@ -27,9 +27,17 @@ def samples(seconds):
     return int(round(seconds * SR))
 
 
-def frame_to_sample(frame):
+def spf(fps=FPS):
+    """Kare başına örnek. 30 fps -> 1600, 60 fps -> 800. SR'ye tam bölünmeyen fps reddedilir:
+    kesirli olsaydı ses ve görüntü her karede biraz kayardı."""
+    if SR % fps:
+        raise ValueError(f"{SR} örnek/sn, {fps} fps'e tam bölünmüyor")
+    return SR // fps
+
+
+def frame_to_sample(frame, fps=FPS):
     """Kare numarası -> o karenin ilk örneği. Tam sayı çarpımı, yuvarlama yok."""
-    return int(frame) * SPF
+    return int(frame) * spf(fps)
 
 
 def midi_to_hz(note):
