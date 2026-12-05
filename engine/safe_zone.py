@@ -32,10 +32,21 @@ YERLEŞİM BANTLARI (video 003'ten itibaren; use_layout("v2") ile açılır)
   BOTTOM_BAND y 280-312  chapter_tag (sol), fps_counter (sağ, x <= 240)
   layout "v1" (varsayılan): eski videoların konumları, hiçbir şey değişmez.
   layout "v2": props'taki HUD fonksiyonları xy verilmezse konumu bantlardan alır.
+
+STİL v2 DÜZEN KURALLARI (sadece style.use("v2") olan videolarda; v1'de hiç çalışmaz)
+  c) aynı karede en fazla STYLE_V2["max_items"] (3) yazı/HUD öğesi
+  d) yerleşik öğeler (GRID_ITEMS) bant içinde 8 px ızgarada: sol ya da sağ kenar güvenli
+     kutunun kenarından, üst ya da alt kenar bandın kenarından 8'in katı uzaklıkta
+     (alt/sağ kenarda gölge için 2 px pay)
+  e) ekranda en fazla 1 amber vurgu: set_accent(p["accent"]) çağrıldıysa, amber piksel
+     içeren öğeler sayılır
+  Hepsi uyarıdır; --strict-safe ile hata olur.
 """
 import functools
+import contextlib
 import numpy as np
 from PIL import Image, ImageDraw
+from . import style
 
 SAFE = (17, 68, 240, 312)          # x0, y0, x1, y1 (270x480 tuvalde, sınırlar dahil)
 SAFE_1080 = {"top": 270, "bottom": 670, "left": 65, "right": 120}
@@ -87,6 +98,48 @@ def textbox_rect(lines=2, bar_h=9, line_h=18, pad=6):
 _frame = None      # şu an kaydedilen kare (None = kayıt kapalı)
 _depth = 0         # iç içe çağrı derinliği
 _records = []      # (kare, ad, (x0, y0, x1, y1), maske): maske = kutu içinde değişen pikseller (ya da None)
+_accent = None     # amber rengi (set_accent); None = vurgu sayımı kapalı
+_accent_hits = {}  # kare -> amber içeren kayıtların sırası
+ACCENT_MIN = 40    # bir öğenin "amber vurgu" sayılması için en az amber piksel (pencere düğmesi ~12, oynat ikonu ~25 sayılmaz; amber yazı 200+)
+GRID_ITEMS = {"hud_badge", "chapter_tag", "fps_counter", "yazı kutusu", "budget_bar"}
+
+
+def set_accent(rgb):
+    """Stil v2 'tek amber vurgu' kuralı için amber rengini bildirir (p["accent"])."""
+    global _accent
+    _accent = tuple(int(c) for c in rgb) if rgb is not None else None
+
+
+def _record(name, box, mask, after=None):
+    _records.append((_frame, name, box, mask))
+    if _accent is not None and after is not None:
+        sub = after[box[1]:box[3] + 1, box[0]:box[2] + 1]
+        hit = np.all(sub == np.array(_accent, sub.dtype), axis=-1)
+        if mask is not None:
+            hit &= mask
+        if int(hit.sum()) >= ACCENT_MIN:
+            _accent_hits.setdefault(_frame, set()).add(len(_records) - 1)
+
+
+@contextlib.contextmanager
+def quiet():
+    """İçindeki çizimler ayrı kayıt olmaz (bir öğeyi parça parça çizen kod için;
+    ardından report_diff ile tek kayıt verilir)."""
+    global _depth
+    _depth += 1
+    try:
+        yield
+    finally:
+        _depth -= 1
+
+
+def report_diff(name, before, after):
+    """before/after (numpy) farkını tek öğe olarak kaydeder (kayıt açıksa ve iç içe değilse)."""
+    if _frame is None or _depth > 0:
+        return
+    box, mask = _diff_box(before, after)
+    if box is not None:
+        _record(name, box, mask, after)
 
 
 def is_inside(rect, safe=SAFE):
@@ -107,13 +160,14 @@ def end_frame():
 
 def reset():
     _records.clear()
+    _accent_hits.clear()
 
 
 def report(name, rect, mask=None):
     """Elle kayıt: dikdörtgeni bilinen bir öğe için (ör. yeni resim döndüren fonksiyonlar).
     mask: kutu boyutunda bool dizi (çizilen pikseller); yoksa kutunun tamamı sayılır."""
     if _frame is not None:
-        _records.append((_frame, name, tuple(int(v) for v in rect), mask))
+        _record(name, tuple(int(v) for v in rect), mask)
 
 
 def _diff_box(before, after):
@@ -149,9 +203,10 @@ def tracked(name):
                 out = fn(img, *args, **kwargs)
             finally:
                 _depth -= 1
-            box, mask = _diff_box(before, np.array(img))
+            after = np.array(img)
+            box, mask = _diff_box(before, after)
             if box is not None:
-                _records.append((_frame, name, box, mask))
+                _record(name, box, mask, after)
             return out
         return wrapper
     return deco
@@ -215,6 +270,43 @@ def collisions(min_gap=MIN_GAP):
     return out
 
 
+def _band_of(box):
+    """Öğenin üst kenarının düştüğü bant (yoksa None)."""
+    for b in (TOP_BAND, MID_BAND, BOTTOM_BAND):
+        if b[1] <= box[1] <= b[3]:
+            return b
+    return None
+
+
+def on_grid(box, grid=8, slack=2):
+    """Kutu 8 px ızgarada mı? Sol kenar güvenli kutunun solundan ya da sağ kenar sağından;
+    üst kenar bandın üstünden ya da alt kenar altından 8'in katı. Alt/sağda gölge payı."""
+    band = _band_of(box)
+    if band is None:
+        return False
+    x_ok = (box[0] - SAFE[0]) % grid == 0 or any((SAFE[2] - box[2] + s) % grid == 0 for s in range(slack + 1))
+    y_ok = (box[1] - band[1]) % grid == 0 or any((band[3] - box[3] + s) % grid == 0 for s in range(slack + 1))
+    return x_ok and y_ok
+
+
+def v2_rules():
+    """Stil v2 düzen kuralları: (kalabalık kareler, ızgara dışı öğeler, çok amberli kareler).
+    v1 stilinde boş döner."""
+    if style.current() != "v2":
+        return {}, {}, {}
+    max_items, grid, max_accent = style.v2("max_items"), style.v2("grid"), style.v2("max_accent")
+    count, off_grid = {}, {}
+    for f, name, box, mask in _records:
+        if name in EXEMPT:
+            continue
+        count[f] = count.get(f, 0) + 1
+        if name in GRID_ITEMS and not on_grid(box, grid):
+            off_grid.setdefault(name, {"frames": [], "box": box})["frames"].append(f)
+    crowded = {f: n for f, n in count.items() if n > max_items}
+    accents = {f: len(ix) for f, ix in _accent_hits.items() if len(ix) > max_accent}
+    return crowded, off_grid, accents
+
+
 def _ranges(frames):
     frames = sorted(set(frames))
     out, start = [], frames[0]
@@ -248,11 +340,23 @@ def check(strict=False, safe=SAFE, fps=None, min_gap=MIN_GAP, quiet=False):
         for (n1, n2), e in pairs.items():
             what = "çakışıyor" if e["gap"] < 0 else f"arası {e['gap']} px (< {min_gap})"
             print(f"UYARI yerleşim: '{n1}' ile '{n2}' {what}, kare {_ranges(e['frames'])}")
-        if not out_items and not pairs:
-            print(f"güvenli alan: {len(_records)} kayıt, taşma ve çakışma yok")
-    if strict and (out_items or pairs):
+    crowded, off_grid, accents = v2_rules()
+    if not quiet:
+        if crowded:
+            print(f"UYARI düzen (v2): {style.v2('max_items')}'ten fazla öğe, kare {_ranges(list(crowded))} "
+                  f"(en çok {max(crowded.values())})")
+        for name, e in off_grid.items():
+            print(f"UYARI düzen (v2): '{name}' 8 px ızgarada değil, kare {_ranges(e['frames'])} -> kutu {e['box']}")
+        if accents:
+            print(f"UYARI düzen (v2): ekranda birden çok amber vurgu, kare {_ranges(list(accents))}")
+        if not (out_items or pairs or crowded or off_grid or accents):
+            print(f"güvenli alan: {len(_records)} kayıt, taşma ve çakışma yok"
+                  + (" (v2 düzen kuralları da tamam)" if style.current() == "v2" else ""))
+    v2_bad = len(crowded) + len(off_grid) + len(accents)
+    if strict and (out_items or pairs or v2_bad):
         raise RuntimeError(f"--strict-safe: {len(out_items)} öğe güvenli alanın dışında, "
-                           f"{len(pairs)} çift çakışıyor ya da çok yakın")
+                           f"{len(pairs)} çift çakışıyor ya da çok yakın"
+                           + (f", {v2_bad} v2 düzen uyarısı" if v2_bad else ""))
     return out_items, pairs
 
 

@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from engine.props import *
 from engine.end_card import end_card
 from engine import safe_zone
+from engine import style
+style.use("v1")   # eski video: görünüm v1'de kalır (kareler birebir aynı)
 
 VIDEO_ID = Path(__file__).resolve().parent.name  # klasör adı çıktı dosyasının adı olur
 _args = [a for a in sys.argv[1:] if not a.startswith("--")]  # --preview palet adı sanılmasın

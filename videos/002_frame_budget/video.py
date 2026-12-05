@@ -380,6 +380,8 @@ from engine.end_card import outro_window
 
 from engine import safe_zone
 from engine.safe_zone import SAFE
+from engine import style
+style.use("v1")   # eski video: görünüm v1'de kalır (kareler birebir aynı)
 
 p = pal("blood_coal")
 W, H, K = 270, 480, 4
