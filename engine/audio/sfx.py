@@ -297,16 +297,34 @@ _HIT = {   # ağırlık: (süre sn, bas başlangıç/bitiş Hz, bas sönümü, �
 }
 
 
-def hit_impact(weight="medium", seed=61):
+def hit_impact(weight="medium", seed=61, material="metal"):
     """Vuruş sesi: bas + çatırtı. Bas, hızla düşen sinüsün drive() ile kalınlaştırılmış
     hali (telefonda harmonikleri duyulur); çatırtı, bitcrush'lı tiz gürültü patlaması
-    (kılıcın 'çat'ı). weight ağırlaştıkça bas daha pes, daha uzun ve daha kirli olur."""
+    (kılıcın 'çat'ı). weight ağırlaştıkça bas daha pes, daha uzun ve daha kirli olur.
+    material="flesh": ete vuruş (tok bas 'güm' + boğuk et sesi, metal tıngırtısı yok)."""
+    if material == "flesh":
+        return _hit_flesh(weight, seed)
     dur, (f0, f1), bd, cd, dr = _HIT[weight]
     n = samples(dur)
     body = drive(sine(sweep(f0, f1, n), n) * decay(n, bd), dr)
     crack = bitcrush(highpass(noise(n, seed), 1800) * decay(n, cd), 4) * 0.9
     sub = pulse(f1 * 2, n, 0.5) * decay(n, bd * 0.7) * 0.25        # küçük hoparlör için kare dalga katı
     return _norm(body + crack + sub)
+
+
+def _hit_flesh(weight, seed):
+    """Ete vuruş: daha pes ve daha uzun sönen, az kirli bir 'güm' (bas) + alçak geçiren
+    filtreden geçmiş gürültü 'tok'u (boğuk et sesi, 500 Hz altı) + kısa, yumuşak bir
+    şaplak (200-1200 Hz bandı, 12 ms). Tiz çatırtı ve bitcrush yok; karışım iki kez 1800 Hz
+    alçak geçirenden geçer: metal tıngırtısı olmaz."""
+    dur, (f0, f1), bd, cd, dr = _HIT[weight]
+    n = samples(dur * 1.15)
+    body = drive(sine(sweep(f0 * 0.75, f1 * 0.8, n), n) * decay(n, bd * 1.25), dr * 0.7)
+    thud = lowpass(noise(n, seed), 500) * decay(n, cd * 3.0) * 1.3
+    slap = lowpass(highpass(noise(n, seed + 1), 200), 1200) * decay(n, 0.012) * 0.5
+    sub = pulse(f1 * 1.6, n, 0.5) * decay(n, bd * 0.6) * 0.2
+    mix = lowpass(lowpass(body + thud + slap + sub, 1800), 1800)   # boğuk: iki kat alçak geçiren
+    return _norm(fade(mix, 0.001, 0.02))
 
 
 def hit_rattle(seconds=0.8, rate=24.0, seed=62):
@@ -331,4 +349,5 @@ REGISTRY = {
     "stretch_creak": stretch_creak, "boing": boing, "stamp": stamp, "chest_open": chest_open,
     "eraser": eraser, "rubber_twang": rubber_twang, "rubber_twang_reverse": rubber_twang_reverse,
     "hit_impact": hit_impact, "hit_rattle": hit_rattle,
+    "hit_impact_flesh": lambda weight="medium", seed=61: hit_impact(weight, seed, "flesh"),
 }

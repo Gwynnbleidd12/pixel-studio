@@ -76,3 +76,51 @@ def draw_spark(img, p, cx, cy, age, amber=False):
     f = spark_frames(p, amber)[age]
     img.paste(f, (cx - C, cy - C), f)
     return True
+
+
+# ---------------------------------------------------------------- METAL PARILTISI (glint)
+# Ete vuruşta büyük kıvılcım yerine (video 004, ghoul): kılıcın kenarında küçük, kısa
+# bir metal parıltısı. 3 kare, 7x7, merkez (3, 3). Yukarıdaki spark_frames değişmez.
+#   0: artı biçiminde parıltı (light kollar, glow merkez)
+#   1: küçülen çarpı (moon)
+#   2: tek nokta
+GLINT_SIZE, GC = 7, 3
+GLINT_FRAMES = 3
+
+
+def _glint(p, k):
+    img = Image.new("RGBA", (GLINT_SIZE, GLINT_SIZE), (0, 0, 0, 0))
+    px = img.load()
+    put = lambda x, y, r: px.__setitem__((GC + x, GC + y), p[r] + (255,))
+    if k == 0:
+        for i in (1, 2, 3):
+            for dx, dy in ((i, 0), (-i, 0), (0, i), (0, -i)):
+                put(dx, dy, "light" if i < 3 else "moon")
+        put(0, 0, "glow")
+    elif k == 1:
+        for d in (1, 2):
+            for sx, sy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+                put(sx * d if d == 1 else sx, sy * d if d == 1 else sy, "moon")
+        put(0, 0, "light")
+    else:
+        put(0, 0, "light")
+    return img
+
+
+@lru_cache(maxsize=None)
+def _glint_cached(p_items):
+    p = dict(p_items)
+    return [_glint(p, k) for k in range(GLINT_FRAMES)]
+
+
+def glint_frames(p):
+    return _glint_cached(tuple(sorted(p.items())))
+
+
+def draw_glint(img, p, cx, cy, age):
+    """age 0-2: parıltı çizilir; döndürür: çizildi mi."""
+    if not 0 <= age < GLINT_FRAMES:
+        return False
+    f = glint_frames(p)[age]
+    img.paste(f, (cx - GC, cy - GC), f)
+    return True

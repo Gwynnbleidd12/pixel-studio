@@ -58,15 +58,17 @@ class Hit:
 
 
 def hit_cue(frame, weight="medium", frames=None, air=False, sound="auto", gain=None, pan=0.0,
-            mute=None, mute_buses=("music",), shake_amp=None, screen_amp=None, slow=1, **data):
+            mute=None, mute_buses=("music",), shake_amp=None, screen_amp=None, slow=1,
+            material="metal", **data):
     """Bir vuruş cue'su. frames: donma (varsayılan ağırlığa göre 4/6/8). sound="auto":
     sfx.hit_impact(weight); None: sessiz vuruş. mute: müziğin kaç kare susacağı
     (varsayılan = donma süresi; 0 = susmaz). slow: ağır çekim gösterimi (ör. 8 kare donma
-    64 karede gösterilir: frames=64, slow=8); titreme her 'slow' karede bir adım atar."""
+    64 karede gösterilir: frames=64, slow=8); titreme her 'slow' karede bir adım atar.
+    material: "metal" (kılıç çatırtısı) ya da "flesh" (ete vuruş: tok 'güm', tıngırtı yok)."""
     frames = FRAMES[weight] if frames is None else frames
     gain = GAIN[weight] if gain is None else gain
     if sound == "auto":
-        sound = lambda w=weight: sfx.hit_impact(w)
+        sound = lambda w=weight, m=material: sfx.hit_impact(w, material=m)
     return cue(frame, "hit", sound=sound, gain=gain, pan=pan, weight=weight, frames=frames, air=air,
                mute=frames if mute is None else mute, mute_buses=tuple(mute_buses),
                shake_amp=shake_amp, screen_amp=screen_amp, slow=slow, **data)
