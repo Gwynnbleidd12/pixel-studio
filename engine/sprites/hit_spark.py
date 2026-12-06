@@ -79,7 +79,7 @@ def draw_spark(img, p, cx, cy, age, amber=False):
 
 
 # ---------------------------------------------------------------- METAL PARILTISI (glint)
-# Ete vuruşta büyük kıvılcım yerine (video 004, ghoul): kılıcın kenarında küçük, kısa
+# Ete vuruşta büyük kıvılcım yerine (video 004, zombi): kılıcın kenarında küçük, kısa
 # bir metal parıltısı. 3 kare, 7x7, merkez (3, 3). Yukarıdaki spark_frames değişmez.
 #   0: artı biçiminde parıltı (light kollar, glow merkez)
 #   1: küçülen çarpı (moon)

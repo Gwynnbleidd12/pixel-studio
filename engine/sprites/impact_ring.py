@@ -1,13 +1,13 @@
-"""hit_impact_ring: ete vuruşun darbe halkası (video 004, ghoul'a vuruş).
+"""hit_impact_ring: ete vuruşun darbe halkası (video 004, zombiye vuruş).
 
-Vuruş noktasında 4 kare: genişleyen ince halka + kısa, koyu darbe bulutu + dither'lı flaş.
-Kan yok: et üstüne vuruşun 'tok'luğunu şekille anlatır. Yalnızca palet rolleri, ara renk
-ya da saydamlık yok (dither ile yoğunluk).
+Vuruş noktasında 4 kare. Hedefi örtmez: dolu bulut yok, yalnızca ince halka ve dışa
+fırlayan birkaç parçacık; içi boş kalır, donma anında hedef ve kılıcın değdiği nokta net
+görünür. Flaş yalnızca 0. karede, küçük ve dither'lı. Yalnızca palet rolleri.
 
-  0: çarpma. Küçük halka (light), merkezde dither'lı flaş (glow/light), bulut tomurcuğu
-  1: halka büyür (light dış, moon iç), bulut kabarır (mid gövde, bg2 gölge, kenarda light)
-  2: halka kopuk kopuk (kesikli), bulut en büyük, flaş yok
-  3: halkadan birkaç nokta, bulut dither ile dağılır
+  0: küçük light flaş noktası (merkez light, çevresi dither'lı glow; yarıçap 2)
+  1: ince halka (light), r 4; 4 parçacık (moon) halkanın dışında
+  2: halka r 7, kesikli; parçacıklar uzaklaşır
+  3: halkadan birkaç nokta kalır; parçacıklar en uzakta, tek piksel
 Tuval 25x25, merkez (12, 12).
 
     draw_impact_ring(img, p, cx, cy, age)        # age 0-3
@@ -20,10 +20,10 @@ from ..pixelkit import BAYER4
 
 SIZE, C = 25, 12
 FRAMES = 4
-RING_R = (3.5, 6.5, 9.5, 11.0)                       # halka yarıçapı
-# bulut: (dx, dy, yarıçap) puf'ları; kare başına ölçek ve dağılma
-_PUFFS = [(-3, 1, 3.0), (2, 2, 2.6), (0, -2, 2.4), (4, -1, 2.0), (-1, 4, 2.2)]
-CLOUD = ((0.45, 0.0), (0.85, 0.0), (1.1, 0.0), (1.2, 0.5))    # (ölçek, dither ile silinme)
+RING_R = (None, 4.0, 7.0, 9.5)
+# parçacıklar: yön (derece) ve karelere göre uzaklık; çaprazlar ve yanlar karışık
+_PARTICLES = [(-150, 1.0), (-35, 1.15), (25, 0.9), (150, 1.1), (95, 0.95)]
+_PDIST = (None, 6.0, 9.0, 11.5)
 
 
 def _frame(p, k):
@@ -37,38 +37,27 @@ def _frame(p, k):
         out[m, :3] = p[role]
         out[m, 3] = 255
 
-    # bulut: puf maskeleri; ışık sol üstten (kenarda light), alt sağda bg2 gölge
-    sc, fade = CLOUD[k]
-    cloud = np.zeros((SIZE, SIZE), bool)
-    lit = np.zeros((SIZE, SIZE), bool)
-    for dx, dy, r in _PUFFS:
-        d = np.hypot(xx - (C + dx * sc), yy - (C + dy * sc))
-        cloud |= d <= r * sc
-        lit |= np.hypot(xx - (C + dx * sc) + 1, yy - (C + dy * sc) + 1) <= r * sc - 0.5
-    keep = bay >= fade
-    body = cloud & keep
-    paint(body, "bg2")
-    paint(body & ~np.roll(np.roll(cloud, -1, 0), -1, 1), "bg2")
-    paint(body & np.roll(np.roll(cloud, 1, 0), 1, 1), "mid")
-    rim = body & (~np.roll(cloud, 1, 0) | ~np.roll(cloud, 1, 1))   # üst ve sol kenar
-    paint(rim, "light")
-    # halka
-    R = RING_R[k]
-    ring = np.abs(rr - R) < 0.75
+    if k == 0:                                           # küçük, dither'lı flaş noktası
+        paint((rr <= 2.2) & (bay < 0.5), "glow")
+        paint(rr <= 1.0, "light")
+        return Image.fromarray(out, "RGBA")
+    ring = np.abs(rr - RING_R[k]) < 0.6                  # ince (1 px) halka
     if k == 2:
-        ring &= (np.floor((ang + math.pi) / (math.pi / 6)) % 2 == 0)   # kesikli
+        ring &= np.floor((ang + math.pi) / (math.pi / 6)) % 2 == 0          # kesikli
     if k == 3:
-        ring &= (np.floor((ang + math.pi) / (math.pi / 4)) % 2 == 0) & (bay < 0.35)
-    paint(ring, "light")
-    if k == 1:
-        paint((np.abs(rr - (R - 1)) < 0.5) & (bay < 0.5), "moon")
-    # dither'lı flaş (yalnızca ilk iki kare)
-    if k < 2:
-        fr = 4.5 if k == 0 else 3.0
-        thr = 0.7 if k == 0 else 0.35
-        paint((rr < fr) & (bay < thr * (1 - rr / fr)), "glow")
-        if k == 0:
-            paint(rr < 1.2, "light")
+        ring &= (np.floor((ang + math.pi) / (math.pi / 4)) % 2 == 0) & (bay < 0.4)
+    paint(ring, "light" if k < 3 else "moon")
+    px = out
+    for deg, s in _PARTICLES:                            # parçacıklar: 2 px çizgi, sonra nokta
+        a = math.radians(deg)
+        d = _PDIST[k] * s
+        x, y = round(C + math.cos(a) * d), round(C + math.sin(a) * d)
+        if 0 <= x < SIZE and 0 <= y < SIZE:
+            px[y, x, :3] = p["moon" if k < 3 else "light"]; px[y, x, 3] = 255
+        if k < 3:
+            x2, y2 = round(C + math.cos(a) * (d - 1.2)), round(C + math.sin(a) * (d - 1.2))
+            if 0 <= x2 < SIZE and 0 <= y2 < SIZE:
+                px[y2, x2, :3] = p["light"]; px[y2, x2, 3] = 255
     return Image.fromarray(out, "RGBA")
 
 
