@@ -289,6 +289,38 @@ def rubber_twang_reverse():
     return _norm(fade(x, 0.05, 0.005))
 
 
+# ---------------------------------------------------------------- VURUŞ (video 004)
+_HIT = {   # ağırlık: (süre sn, bas başlangıç/bitiş Hz, bas sönümü, çatırtı sönümü, drive)
+    "light":  (0.16, (190, 70), 0.035, 0.010, 2.0),
+    "medium": (0.26, (150, 50), 0.060, 0.018, 2.6),
+    "heavy":  (0.42, (120, 38), 0.110, 0.030, 3.4),
+}
+
+
+def hit_impact(weight="medium", seed=61):
+    """Vuruş sesi: bas + çatırtı. Bas, hızla düşen sinüsün drive() ile kalınlaştırılmış
+    hali (telefonda harmonikleri duyulur); çatırtı, bitcrush'lı tiz gürültü patlaması
+    (kılıcın 'çat'ı). weight ağırlaştıkça bas daha pes, daha uzun ve daha kirli olur."""
+    dur, (f0, f1), bd, cd, dr = _HIT[weight]
+    n = samples(dur)
+    body = drive(sine(sweep(f0, f1, n), n) * decay(n, bd), dr)
+    crack = bitcrush(highpass(noise(n, seed), 1800) * decay(n, cd), 4) * 0.9
+    sub = pulse(f1 * 2, n, 0.5) * decay(n, bd * 0.7) * 0.25        # küçük hoparlör için kare dalga katı
+    return _norm(body + crack + sub)
+
+
+def hit_rattle(seconds=0.8, rate=24.0, seed=62):
+    """Sönerek azalan titreşim: 'rate' Hz'de açılıp kapanan boğuk vızıltı (titreyen
+    düşman), genliği ve titreme hızı zamanla düşer: önce sert, sonra hafif."""
+    n = samples(seconds)
+    t = np.arange(n) / SR
+    env = np.exp(-t / (seconds * 0.35))
+    ph = np.cumsum(rate * (1 - 0.5 * t / seconds)) / SR
+    gate = (np.sin(2 * np.pi * ph) > 0).astype(float)
+    buzz = pulse(95, n, 0.25) * 0.6 + lowpass(noise(n, seed), 1600) * 0.5
+    return _norm(fade(buzz * gate * env, 0.002, 0.02))
+
+
 # Ada göre erişim: cue sistemi 'jump' yazınca jump()'ı bulabilsin.
 REGISTRY = {
     "tick": tick, "key_click": key_click, "blip": blip, "jump": jump, "land": land,
@@ -298,4 +330,5 @@ REGISTRY = {
     "engine_loop": engine_loop, "whoosh_pass": whoosh_pass, "whistle": whistle,
     "stretch_creak": stretch_creak, "boing": boing, "stamp": stamp, "chest_open": chest_open,
     "eraser": eraser, "rubber_twang": rubber_twang, "rubber_twang_reverse": rubber_twang_reverse,
+    "hit_impact": hit_impact, "hit_rattle": hit_rattle,
 }

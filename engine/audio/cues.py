@@ -15,6 +15,9 @@ görüntü tarafı her karede aynı listeye "şu an ne oluyor?" diye sorar.
     c = CUES.last("chapter", frame)              # görüntü: son bölüm etiketi
     if CUES.age("jump", frame) < 6: ...          # görüntü: zıplamanın kaçıncı karesi?
 
+Bir cue'nun data'sında mute=N varsa ses tarafı o kareden itibaren N kare boyunca
+mute_buses'ı (varsayılan müzik) susturur (mute_at: cue karesine göre kayma).
+
 Zaman hep KARE cinsinden tam sayı. sec(), beat(), bar() yardımcıları çevirir.
 """
 from dataclasses import dataclass, field, replace
@@ -130,6 +133,8 @@ class Cues:
                     cache[key] = snd
             if snd is not None:
                 tl.add(c.frame, snd, c.gain, c.pan, c.bus, c.data.get("offset", 0))
+            if c.data.get("mute"):           # ör. hit stop: donma boyunca müzik susar
+                tl.mute(c.frame + c.data.get("mute_at", 0), c.data["mute"], c.data.get("mute_buses", ("music",)))
         return tl
 
 

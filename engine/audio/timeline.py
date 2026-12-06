@@ -60,6 +60,7 @@ class AudioTimeline:
         self.fps = fps
         self.spf = spf(fps)
         self.events = []  # (kare, ses, kazanç, pan, bus)
+        self.mutes = []   # (kare, kaç kare, bus'lar): o aralıkta bus tamamen susar
         self.bus_gain = {"music": 0.8, "sfx": 1.0, "ticks": 0.6, **(bus_gain or {})}
 
     def add(self, frame, sound, gain=1.0, pan=0.0, bus="sfx", offset=0):
@@ -69,6 +70,23 @@ class AudioTimeline:
             raise ValueError(f"bilinmeyen bus: {bus} (olanlar: {BUSES})")
         self.events.append((int(frame), np.asarray(sound, dtype=np.float64), gain, pan, bus, offset))
         return self
+
+    def mute(self, frame, frames, buses=("music",), smooth=0.003):
+        """[frame, frame+frames) aralığında verilen bus'ları susturur (hit stop'ta müzik
+        kesilir). Kenarlar 'smooth' saniyelik kısa fade ile: kesik yerde tık olmasın.
+        Müzik zamanı ilerlemeye devam eder; susma bitince kaldığı yerden değil, olması
+        gereken yerden çalar (ölçüler görüntüyle hizalı kalır)."""
+        self.mutes.append((int(frame), int(frames), tuple(buses), smooth))
+        return self
+
+    def _apply_mutes(self, name, out):
+        from .fx import drop_beat
+        for frame, frames, buses, smooth in self.mutes:
+            if name in buses and frames > 0:
+                a = frame_to_sample(frame, self.fps)
+                for ch in range(out.shape[1]):
+                    out[:, ch] = drop_beat(out[:, ch], a, frames * self.spf, smooth)
+        return out
 
     def bus(self, name, total_frames, loop=False):
         """Bir bus'ın stereo (n, 2) dizisi; kazançlar uygulanmış, sınırlanmamış.
@@ -92,7 +110,7 @@ class AudioTimeline:
                 if not loop:
                     break
                 a = 0                     # taşan kısım baştan devam eder
-        return out * self.bus_gain[name]
+        return self._apply_mutes(name, out) * self.bus_gain[name]
 
     def render(self, total_frames, loop=False):
         """Bütün bus'ları hesaplar, ortak master kazancını bulur.

@@ -128,6 +128,20 @@ SHRUG = [
 ]
 
 
+# Saldırı (3 kare): hazırlık, savurma, takip. Ek pikseller (x, y, harf) ve elin konumu
+# + kılıcın yönü (engine/sprites/sword.py). Baş ve yüz değişmez (imzalar korunur: beyaz tutam,
+# amber gözler, bordo yaka); sadece kol, bacak ve gövdenin eğilmesi (bob) değişir.
+#   0 hazırlık: kol arkada yukarıda, kılıç dik; ağırlık arka ayakta (dik duruş)
+#   1 savurma : kol öne uzanır, kılıç yatay; öne adım (contact), gövde 1 px eğilir
+#   2 takip   : kol aşağı-öne, kılıç 45° aşağıda; adım sürer
+ATTACK = [
+    (0, "stand", False, [(2, 13, "m"), (1, 12, "m"), (1, 11, "S")]),
+    (1, "contact", False, [(13, 14, "m"), (14, 14, "m"), (14, 15, "S")]),
+    (1, "contact", False, [(13, 15, "m"), (14, 16, "m"), (14, 17, "S")]),
+]
+ATTACK_HAND = [(1, 11, "up"), (14, 15, "right"), (14, 17, "down_right")]   # sağa bakarken
+
+
 def build(p, bob=0, legs="stand", skip=None, flare=None, blink=False, extra=None):
     """Tek kare: parçaları yerleştir, sonra bg0 ile kontur çek."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -160,6 +174,7 @@ def _frames_cached(p_items, facing):
     out = {name: [build(p, b, l, s, f, bl) for b, l, s, f, bl in specs]
            for name, specs in FRAMES.items()}
     out["shrug"] = [build(p, b, l, None, None, bl, ex) for b, l, bl, ex in SHRUG]
+    out["attack"] = [build(p, b, l, None, None, bl, ex) for b, l, bl, ex in ATTACK]
     if facing == "left":
         out = {k: [flip(f) for f in v] for k, v in out.items()}
     return out
@@ -167,7 +182,7 @@ def _frames_cached(p_items, facing):
 
 def chibi_frames(p, facing="right"):
     """Bütün kareler: {"idle": [2], "run": [6], "jump_up": [1], "jump_apex": [1],
-    "fall": [1], "land": [1], "blink": [1], "shrug": [2]}. facing="left" aynalanmış kopyaları verir.
+    "fall": [1], "land": [1], "blink": [1], "shrug": [2], "attack": [3]}. facing="left" aynalanmış kopyaları verir.
     Palet + yön başına bir kez çizilir (cache); 900 karelik videoda tekrar çizilmez."""
     return _frames_cached(tuple(sorted(p.items())), facing)
 
@@ -177,3 +192,18 @@ def draw_chibi(img, p, x, y, anim="idle", i=0, facing="right"):
     seq = chibi_frames(p, facing)[anim]
     f = seq[i % len(seq)]
     img.paste(f, (x, y), f)
+
+
+def draw_attack(img, p, x, y, phase, facing="right", sword=True):
+    """Saldırı karesi + elindeki kılıç. phase: 0 hazırlık, 1 savurma, 2 takip.
+    (x, y) = sprite'ın sol üst köşesi. Kılıç sprite'ın arkasında (hazırlık) ya da önünde çizilir."""
+    from .sword import draw_sword
+    f = chibi_frames(p, facing)["attack"][phase]
+    hx, hy, pose = ATTACK_HAND[phase]
+    if facing == "left":
+        hx = W - 1 - hx
+    if sword and phase == 0:
+        draw_sword(img, p, x + hx, y + hy, pose, facing)
+    img.paste(f, (x, y), f)
+    if sword and phase > 0:
+        draw_sword(img, p, x + hx, y + hy, pose, facing)

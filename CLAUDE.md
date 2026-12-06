@@ -29,6 +29,11 @@ output/    tüm render çıktıları (.gitignore'da, GitHub'a gitmez)
 - `engine/character.py`: maskotun tam boy hali (64x144; önden, arkadan, yandan; yürüme ve sarılma pozları)
 - `engine/props.py` HUD bölümü: `hud_badge`, `chapter_tag`, `budget_bar`, `callout_label`, `key_icon`, `vector_arrow`, `hitbox_outline`, `thought_bubble`, `buffer_frame`, `x2_flash`, `fps_counter`
 - `engine/sprites/`: oyun boyutu sprite'lar, karakter ızgarasından çizilir (`grid.py`). `chibi_mascot.py` (16x24, idle/run/jump/fall/land), `bat.py` (16x10 düşman)
+- `engine/sprites/chibi_mascot.py` saldırı pozu: `"attack"` (3 kare: hazırlık, savurma, takip) + `draw_attack(img, p, x, y, phase)` (eldeki kılıçla); `engine/sprites/sword.py` (4 yön, tutma noktası), `engine/sprites/hit_spark.py` (4 karelik kıvılcım, `amber=True` seçeneği)
+- `engine/hit_stop.py`: vuruşta donma. `hit_cue(frame, weight)` cue'su (ses: `sfx.hit_impact`, müzik susması `data["mute"]`), `HitStop.from_cues(CUES)` → `game_frame` (oyun saati donmada durur), `shake` (sadece çizim; hitbox sabit), `screen`, `flash`; `flash_sprite`, `impact_flash`, `duration_bar`, `frame_counter`. Süreler 30 fps'te hafif 4, orta 6, ağır 8 kare
+- `engine/audio/timeline.py` `mute(frame, frames, buses)`: aralıkta bus susturma; cue'da `mute=N` aynı işi yapar
+- Font (stil v2): `pixelkit` v2'de dar "r" glifi ve geniş kelime boşluğu (`v2_space`: 16'da 6, 32'de 12 px); v1 değişmez. Karşılaştırma: `python tools/font_compare.py`
+- `tools/cover.py videos/NNN/video.py`: videonun `COVER_TITLE`'ıyla kapak (`NNN_cover.png` 1080x1920 + `_4k`); `tools/hit_sheet.py`: 004 kontrol sayfası
 - `engine/tiles/rampart.py`: dikişsiz 16x16 şato suru tile'ları (wall, crenel, floor) ve `draw_rampart()`
 - `engine/audio/`: ses motoru, sadece numpy + stdlib. 48 kHz, 16-bit, kare başına 1600 örnek. `synth` (osilatör, zarf, filtre), `sfx` (hazır efektler), `fx` (stutter, tape_stop, drop_beat), `click_train`, `sequencer` (chiptune, D minör), `timeline` (bus'lar ve stem'ler), `cues` (görüntü ve sesin ortak olay listesi), `mux` (MP4 + ses)
 - **Cue kuralı:** Sesli videolarda sahne kodu tek bir `Cues` listesi tanımlar. Ses `CUES.to_timeline(tl)` ile, görüntü `CUES.last()` / `CUES.age()` ile aynı listeden okur. Ses zamanı ayrıca elle yazılmaz.
