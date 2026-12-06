@@ -1,0 +1,136 @@
+"""Video kapağı: outro karesi (outro_window, maskot smirk) + üstte videonun konusu büyük başlıkla.
+
+Kullanım:
+  python tools/cover.py videos/NNN_name/video.py
+Video dosyasından okunanlar:
+  COVER_TITLE        (zorunlu) kapak başlığı, ör. "HIT STOP"
+  COVER_HI           (isteğe bağlı) başlıkta amber yazılacak tek kelime (en fazla 1 amber)
+  cover_background() (isteğe bağlı) 270x480 arka plan; yoksa gece + ay + sur
+  draw_watermark(img)(isteğe bağlı) @Gwynbleiddev filigranı
+Çıktılar (üstüne yazılmaz; dosya varsa hata verir, bilerek yenilemek için --replace):
+  output/NNN_name/NNN_cover.png      1080x1920 (4x, CRT bitişi)
+  output/NNN_name/NNN_cover_4k.png   2160x3840 (8x, CRT bitişi)
+
+Kurallar: başlık Pixelify 32, light, gerekirse iki satır; güvenli alanın içinde; outro
+penceresiyle arasında en az 4 px. Pencere + maskot + alt yazı başlığın altına sığmazsa alt
+yazı kapakta gizlenir (ekrana yazılır). Güvenli alan ölçümü --strict-safe gibi çalışır.
+"""
+import sys, runpy
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from PIL import Image
+from engine.pixelkit import pal, draw_text, text_width, wrap, upscale, crt_finish, output_path, dither_gradient
+from engine.props import stars, moon
+from engine import safe_zone, ui_v2
+from engine.safe_zone import SAFE
+from engine.end_card import outro_window, _wrap_words
+
+W, H = 270, 480
+SUBTITLE = "Oyunların perde arkası için takip et."
+TITLE_LINE = 34          # 32 punto satır aralığı
+GAP = 4                  # başlık ile pencere arası en az
+
+
+def outro_height(subtitle, max_w):
+    n = len(_wrap_words(subtitle.split(), max_w)) if subtitle else 0
+    return (9 + 42) + 10 + 112 + 10 + n * 18
+
+
+def default_background(p):
+    from engine.tiles.rampart import draw_rampart
+    img = Image.new("RGB", (W, H), p["bg0"])
+    dither_gradient(img, (0, 0, W, H), p["night"], p["bg0"])
+    stars(img, p, seed=4, n=90)
+    moon(img, p, 206, 170, 24, body="moon", crater="fang", halo="hair_hi")
+    draw_rampart(img, p, 330)
+    return img
+
+
+def title_ink_box(lines, y0):
+    """Başlık satırlarının mürekkep kutusu (üst/alt): ölçerek, tahminle değil."""
+    import numpy as np
+    probe = Image.new("RGB", (W, H), (0, 0, 0))
+    for i, l in enumerate(lines):
+        draw_text(probe, (W // 2, y0 + i * TITLE_LINE), l, (255, 255, 255), "title", 32, center=True)
+    rows = np.where(np.array(probe).any(-1).any(-1))[0]
+    return rows.min(), rows.max()
+
+
+def build(mod):
+    p = mod.get("p") or pal("blood_coal")
+    title = mod["COVER_TITLE"]
+    hi = mod.get("COVER_HI")
+    area_w = SAFE[2] - SAFE[0] - 1
+    lines = wrap(title, area_w, "title", 32)
+    assert len(lines) <= 2, f"başlık iki satıra sığmıyor: {lines}"
+    # başlığın mürekkep üstü SAFE[1]'e otursun (glifin üstünde boş satırlar var)
+    top, _ = title_ink_box(lines, 0)
+    y0 = SAFE[1] - top
+    _, bottom = title_ink_box(lines, y0)
+    # +1 başlığın gölgesi, +1 pencerenin dış çerçevesi (y2k_window kutunun 1 px dışını boyar)
+    area = (SAFE[0] + 1, bottom + 1 + 1 + GAP + 1, SAFE[2] - 1, SAFE[3])
+    base = mod["cover_background"]() if "cover_background" in mod else default_background(p)
+    ui_v2.focus_dim(base, p, (0, 0, 0, 0), 1.0, amount=0.6)       # outro'daki gibi sahne geri çekilir
+    notes = []
+    # Önce alt yazıyla dene. outro_window satır başına 18 px ayırır ama son satırın mürekkebi
+    # 16 px'te biter; bu yüzden alanı 2 px aşağı uzatıp sonucu güvenli alan kontrolüyle ölçeriz.
+    for subtitle, slack in ((SUBTITLE, 2), ("", 0)):
+        a = (area[0], area[1], area[2], area[3] + slack)
+        try:
+            img = draw_cover(mod, p, base, lines, y0, hi, subtitle, a)
+            break
+        except RuntimeError as e:
+            notes.append(f"alt yazı gizlendi: alt yazıyla güvenli alan kontrolü geçmedi ({e})")
+    safe_zone.check(strict=True)
+    return img, notes
+
+
+def draw_cover(mod, p, base, lines, y0, hi, subtitle, area):
+    """Kapağı çizer ve güvenli alanı sessizce ölçer; ihlal varsa RuntimeError."""
+    safe_zone.reset()
+    safe_zone.begin_frame(0)
+    img = outro_window("Gwynbleiddev", subtitle, "smirk", p=p, size=(W, H), hi=("takip et.",), base=base,
+                       area=area)
+    for i, l in enumerate(lines):
+        if hi and hi in l.split():
+            x = W // 2 - text_width(l, "title", 32) // 2
+            for wd in l.split():
+                col = p["accent"] if wd == hi else p["light"]
+                draw_text(img, (x, y0 + i * TITLE_LINE), wd, col, "title", 32, shadow=p["main"])
+                x += text_width(wd + " ", "title", 32)
+        else:
+            draw_text(img, (W // 2, y0 + i * TITLE_LINE), l, p["light"], "title", 32, shadow=p["main"], center=True)
+    if "draw_watermark" in mod:
+        mod["draw_watermark"](img)
+    safe_zone.end_frame()
+    safe_zone.check(strict=True, quiet=True)
+    return img
+
+
+def main():
+    path = Path(sys.argv[1]).resolve()
+    old = sys.argv
+    sys.argv = [str(path), "--none"]
+    try:
+        mod = runpy.run_path(str(path), run_name="cover")
+    finally:
+        sys.argv = old
+    vid = path.parent.name
+    num = vid.split("_")[0]
+    outs = [output_path(f"{vid}/{num}_cover.png"), output_path(f"{vid}/{num}_cover_4k.png")]
+    for o in outs:
+        if Path(o).exists() and "--replace" not in sys.argv:
+            raise SystemExit(f"{o} zaten var; üstüne yazılmaz")
+    img, notes = build(mod)
+    crt_finish(upscale(img, 4), 4).save(outs[0])
+    crt_finish(upscale(img, 8), 8).save(outs[1])
+    for n in notes:
+        print("NOT:", n)
+    for o in outs:
+        print(o)
+
+
+if __name__ == "__main__":
+    main()

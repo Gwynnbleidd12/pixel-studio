@@ -18,6 +18,7 @@ from engine.audio.synth import samples, pulse, sine, triangle, noise, adsr, deca
 from engine.pixelkit import output_path
 
 VIDEO_ID = Path(__file__).resolve().parent.name
+COVER_TITLE = "RUBBER BAND"             # tools/cover.py kapak başlığı
 FPS = 30
 BARS = 31
 TOTAL = bar(BARS)                       # 1860
@@ -539,6 +540,11 @@ def outro_expression(o):
     if 26 <= o < 30 or 64 <= o < 68:
         return "blink"
     return "smirk" if o >= 70 else "idle"
+
+
+def cover_background():
+    """tools/cover.py: kapağın arka planı, outro'nun altındaki sahneyle aynı kare."""
+    return scene(B(29) - 1)[0]
 
 
 def outro_frame(f):
