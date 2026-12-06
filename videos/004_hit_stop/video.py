@@ -344,6 +344,7 @@ SLOWBAR = (120, 164, 238, 184)           # "8 / 60" çubuğu, sayacın altında
 POWERBAR = (17, 138, 238, 158)           # 14-15: 8 / 12 / 16 kare çubuğu
 QUESTION = (111, 146, 159, 194)          # 22-23: soru paneli
 WATERMARK_Y = 452
+TITLE_AREA = (17, 80, 240, 164)          # 11: HIT STOP, yazı kutusunun boş yerinde (şövalyenin üstünde değil)
 EXIT = S["exit_frames"]
 CH_SHOW = 45                             # bölüm etiketi kaç kare görünür (3 öğe kuralı)
 OUTRO = B(24)
@@ -357,7 +358,7 @@ ZX, ZY = 72, GROUND - 1 - ZFOOT          # zombi tuvalinin sol üstü (ayak taba
 AIR = 10                                 # 12-13: havada vuruş yüksekliği (ikisi birlikte)
 CONTACT = (ZX + 11, KY + 17)             # bıçağın zombiye değdiği nokta (savurmada kılıç yüksekliği)
 KB = {"plain": 3, "light": 4, "medium": 7, "heavy": 10}  # geri itilme (oyun pikseli)
-MOON = (108, 78)                         # tuvalde (216, 156): eski yerinde
+MOON = (114, 110)                        # tuvalde (228, 220): HUD çubuklarının altında, ufka yakın
 HITBOX_SPAN = (B(16), B(18))             # hitbox çizgisi yalnızca TİTREME bölümünde
 
 TEXT_CUES = [c for c in CUES if c.kind == "text"]
@@ -645,7 +646,8 @@ def main_frame(f):
         ui_v2.appear(img, question_draw, *v, name="soru paneli")
     if B(11) <= f < B(12):
         a = f - B(11)
-        out = ui_v2.appear(img, lambda l: race.big_title(l, p, list(CUES.last("title", f)["lines"]), a), a + 100,
+        out = ui_v2.appear(img, lambda l: race.big_title(l, p, list(CUES.last("title", f)["lines"]), a, area=TITLE_AREA),
+                           a + 100,
                            f - (B(12) - EXIT) if f >= B(12) - EXIT else None, name="big_title")
         tsx, tsy = (out or {}).get("shake", (0, 0))
         hx, hy = HS.shake(f)                            # başlık da vuruşla titrer
