@@ -12,9 +12,9 @@ Korunan imzalar (v3 büst, engine/mascot.py):
   görünen sivri kulaklar (S, 4-5. satır), pelerinde amber cursor rozeti (E + B kuyruk).
 Şövalye: koyu göğüslük (D mid + 1 bg1 gölge), küçük omuzluk ve dizlik, ince moon (N) parlamalar.
 
-Bu adımda yalnızca duruş: idle (2 kare nefes) + blink. Saldırı pozları sonra.
+Kareler: idle (2 kare nefes), blink, attack (hazırlık, savurma, takip; iki elle kılıç).
 
-    frames = knight_frames(p)                    # {"idle": [2], "blink": [1]}
+    frames = knight_frames(p)                    # {"idle": [2], "blink": [1], "attack": [3]}
     draw_knight(img, p, x, y, "idle", i)         # (x, y) sol üst
     draw_knight_idle_sword(img, p, x, y, i)      # sırtında iki el kılıcıyla
 """
@@ -79,6 +79,50 @@ BLINK_ROW = (7, ".....RHHSLSSLSHHR.....")
 IDLE_HAND = (15, 22)
 
 
+# Saldırı (3 kare): iki elle tutulan kılıç. Kollar yanlardan kalkar (yerlerinde pelerin
+# görünür), sol kol göğsün önünden geçip sağ elin yanına gelir. Baş ve yüz değişmez.
+#   0 hazırlık: eller sağ omzun üstünde, kılıç başın arkasında, uç sol üstte
+#   1 savurma : kollar öne uzanır, kılıç yatay (göğüs hizası); gövde 1 px eğilir
+#   2 takip   : kollar öne-aşağı, kılıç 45° aşağıda; ucu zemine değer
+# Ek pikseller (x, y, harf), gövde eğilmeden önceki satırlara göre.
+ATTACK = [
+    (0, [(7, 14, "C"), (8, 14, "C"), (9, 13, "C"), (10, 13, "C"), (11, 13, "C"), (12, 12, "C"),
+         (13, 12, "C"), (14, 12, "C"), (15, 11, "C"), (16, 11, "D"), (17, 10, "S"),
+         (16, 12, "C"), (17, 12, "C"), (17, 11, "D"), (18, 10, "S")]),
+    (1, [(7, 16, "C"), (8, 16, "C"), (9, 16, "C"), (10, 16, "C"), (11, 16, "C"), (12, 16, "C"),
+         (13, 16, "C"), (14, 16, "C"), (15, 16, "C"), (16, 16, "D"), (17, 16, "D"), (18, 16, "S"),
+         (16, 13, "C"), (17, 14, "C"), (17, 15, "D"), (18, 15, "D"), (19, 16, "S")]),
+    (1, [(7, 14, "C"), (8, 14, "C"), (9, 14, "C"), (10, 14, "C"), (11, 14, "C"), (12, 14, "C"),
+         (13, 14, "C"), (14, 14, "C"), (15, 14, "C"), (16, 14, "D"), (17, 14, "S"),
+         (16, 13, "C"), (17, 13, "D"), (18, 14, "S")]),
+]
+# Kılıcın tutma noktası (eğilme dahil) + yön + kılıç gövdenin arkasında mı (sağa bakarken).
+# Hazırlıkta kılıç up_right'ın aynası (uç sol üstte) ve karakterin arkasında çizilir.
+ATTACK_HAND = [(17, 10, "up_right", True), (19, 17, "right", False), (18, 15, "down_right", False)]
+
+
+def _clear_arms(rows):
+    """Kolları yanlardan kaldırır (14-22. satırlar): kolun yerinde pelerin (M dış, m iç)."""
+    rows = [list(r) for r in rows]
+    for y in range(14, 23):
+        for x in (5, 16):
+            rows[y][x] = "M"
+        for x in (6, 15):
+            rows[y][x] = "m"
+        for x in (7, 14):
+            if rows[y][x] == ".":
+                rows[y][x] = "m"
+    return ["".join(r) for r in rows]
+
+
+def _attack_rows(bob, pts):
+    rows = [list(r) for r in _clear_arms(IDLE)]
+    for x, y, ch in pts:
+        rows[y][x] = ch
+    rows = ["".join(r) for r in rows]
+    return _breath(rows) if bob else rows
+
+
 def _breath(rows):
     """Nefes karesi: baş ve gövdenin üstü (0-19) 1 px aşağı iner; 20. satır düşer."""
     return [rows[0]] + rows[0:20] + rows[21:]
@@ -95,14 +139,15 @@ def _blink(rows):
 def _frames_cached(p_items, facing):
     p = dict(p_items)
     mk = lambda rows: outline(from_rows(rows, p, (W, H)), p["bg0"])
-    out = {"idle": [mk(IDLE), mk(_breath(IDLE))], "blink": [mk(_blink(IDLE))]}
+    out = {"idle": [mk(IDLE), mk(_breath(IDLE))], "blink": [mk(_blink(IDLE))],
+           "attack": [mk(_attack_rows(b, pts)) for b, pts in ATTACK]}
     if facing == "left":
         out = {k: [flip(f) for f in v] for k, v in out.items()}
     return out
 
 
 def knight_frames(p, facing="right"):
-    """{"idle": [2 kare], "blink": [1 kare]} RGBA. Palet + yön başına bir kez çizilir."""
+    """{"idle": [2 kare], "blink": [1 kare], "attack": [3 kare]} RGBA. Palet + yön başına bir kez çizilir."""
     return _frames_cached(tuple(sorted(p.items())), facing)
 
 
@@ -121,3 +166,22 @@ def draw_knight_idle_sword(img, p, x, y, i=0, anim="idle"):
     bob = 1 if (anim == "idle" and i % 2 == 1) else 0
     draw_greatsword(img, p, x + hx, y + hy + bob, "up_right", facing="left")
     draw_knight(img, p, x, y, anim, i)
+
+
+def draw_knight_attack(img, p, x, y, phase, facing="right", sword=True):
+    """Saldırı karesi + iki elle tutulan kılıç. phase: 0 hazırlık, 1 savurma, 2 takip.
+    (x, y) = sprite'ın sol üst köşesi. Dönen değer: kılıcın kutusu (yoksa None)."""
+    from .greatsword import draw_greatsword
+    f = knight_frames(p, facing)["attack"][phase]
+    hx, hy, pose, behind = ATTACK_HAND[phase]
+    sword_facing = "left" if behind else "right"         # hazırlıkta uç sola (aynalı)
+    if facing == "left":
+        hx = W - 1 - hx
+        sword_facing = "right" if sword_facing == "left" else "left"
+    box = None
+    if sword and behind:
+        box = draw_greatsword(img, p, x + hx, y + hy, pose, sword_facing)
+    img.paste(f, (x, y), f)
+    if sword and not behind:
+        box = draw_greatsword(img, p, x + hx, y + hy, pose, sword_facing)
+    return box

@@ -1,4 +1,4 @@
-"""Vampir şövalye kontrol sayfası (video 004, ONAY 3b).
+"""Vampir şövalye kontrol sayfası (video 004, ONAY 3b ve 3c).
 
 Çıktı: output/character_sheets/004_knight_sheet.png (varsa _2, _3 ... eki alır; --replace ile yenilenir)
 Kullanım: python tools/knight_sheet.py
@@ -7,16 +7,18 @@ Bölümler:
   1. Şövalye idle (1x ve 4x), nefes ve göz kırpma kareleri; yanında chibi (aynı ölçekte).
   2. İki el kılıcı, 4 yön (1x ve 4x).
   3. Elinde: duruşta kılıç sırtta, kabza sağ elde.
-  4. Oyun sahnesinde gerçek boyut: 270x480 tuval, sur + gece göğü + yarasa; güvenli alan
+  4. Saldırı: hazırlık, savurma, takip (iki elle kılıç), 1x ve 4x.
+  5. Oyun sahnesinde gerçek boyut: 270x480 tuval, sur + gece göğü + yarasa; güvenli alan
      kutusu ve bant sınırları çizili. Oyun ölçeği 2x (öneri) ve 3x (004'ün şimdiki ölçeği).
 Sahnede hitbox çizgisi yok (hitbox_outline yalnızca videonun TİTREME bölümünde).
 """
 import sys
+import numpy as np
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from engine.props import *
 from engine import safe_zone as sz
-from engine.sprites.knight_mascot import knight_frames, draw_knight_idle_sword, W as KW, H as KH
+from engine.sprites.knight_mascot import knight_frames, draw_knight_idle_sword, draw_knight_attack, W as KW, H as KH
 from engine.sprites.greatsword import greatsword_frames
 from engine.sprites.chibi_mascot import chibi_frames
 from engine.sprites.bat import bat_frames
@@ -62,7 +64,17 @@ def with_sword():
     return img
 
 
-def game_canvas(g):
+ATTACK_NAMES = ("0 hazırlık", "1 savurma", "2 takip")
+
+
+def attack_sprite(phase):
+    """Saldırı karesi + kılıç; kılıç sprite'ın dışına taşar (geniş tuval, zemin çizgisi y 79)."""
+    img = Image.new("RGBA", (KW + 66, KH + 40), (0, 0, 0, 0))
+    draw_knight_attack(img, p, 22, 36, phase)
+    return img
+
+
+def game_canvas(g, phase=None, knight=True):
     """270x480 tuval: oyun dünyası g kat büyütülmüş (sur zemini tuvalde y 264, 004'teki gibi).
     Şövalye solda, yarasa sağda; üstüne güvenli alan ve bant çizgileri."""
     gw, gh = 270 // g, 480 // g
@@ -73,7 +85,12 @@ def game_canvas(g):
     draw_rampart(world, p, ground)
     kx = 18 if g == 3 else 34
     ky = ground - KH + 1                       # ayak tabanı (satır 42) zeminin üstünde
-    draw_knight_idle_sword(world, p, kx, ky)
+    if not knight:
+        pass
+    elif phase is None:
+        draw_knight_idle_sword(world, p, kx, ky)
+    else:
+        draw_knight_attack(world, p, kx, ky, phase)
     bat = bat_frames(p)["flap"][1]
     world.paste(bat, (kx + KW + 14, ground - 30), bat)
     canvas = upscale(world, g).crop((0, 0, 270, 480))
@@ -94,13 +111,15 @@ def overlay(canvas):
     return img
 
 
-def scene_card(g, label):
-    c = overlay(game_canvas(g))
+def scene_card(g, label, phase=None):
+    c = overlay(game_canvas(g, phase))
     big = upscale(c, 2)
     card = Image.new("RGB", (big.width, big.height + 44), BG)
     card.paste(big, (0, 0))
     draw_text(card, (0, big.height + 2), label, LABEL, "title", 16)
-    draw_text(card, (0, big.height + 22), f"şövalye {KH * g} px, tuvalde (1080'de {KH * g * 4} px)", DIM, "title", 16)
+    a = np.array(c) != np.array(overlay(game_canvas(g, phase, knight=False)))
+    ys, xs = np.where(a.any(axis=2))
+    draw_text(card, (0, big.height + 22), f"şövalye + kılıç: x {xs.min()}-{xs.max()}, y {ys.min()}-{ys.max()}", DIM, "title", 16)
     return card
 
 
@@ -120,13 +139,17 @@ def main():
         stack([cell(gs[k][0], f"{k} 4x") for k in POSES]),
     ], vertical=True)
     held = stack([cell(with_sword(), "elinde 1x", z=1), cell(with_sword(), "elinde 4x (sırtta)")])
-    scenes = stack([scene_card(2, "oyun 2x (öneri)"), scene_card(3, "oyun 3x (004'ün ölçeği)")], gap=32)
+    attacks = stack([stack([cell(attack_sprite(i), n.split()[0], z=1) for i, n in enumerate(ATTACK_NAMES)], gap=8),
+                     stack([cell(attack_sprite(i), f"{n} 4x") for i, n in enumerate(ATTACK_NAMES)])], vertical=True)
+    scenes = stack([scene_card(2, "duruş, oyun 2x"), scene_card(2, "hazırlık, oyun 2x", 0),
+                    scene_card(2, "savurma, oyun 2x", 1), scene_card(2, "takip, oyun 2x", 2)], gap=24)
 
     sections = [
         ("VAMPİR ŞÖVALYE 22x44 (idle) · chibi ile karşılaştırma", knight),
         ("İKİ EL KILICI · bıçak 38 px, 4 px kalın · 4 yön", swords),
         ("ELİNDE · duruşta kılıç sırtta, kabza sağ elde", held),
-        ("SAHNEDE GERÇEK BOYUT · 270x480 tuval (2x gösterim) · amber: güvenli alan, kesikli: bantlar", scenes),
+        ("SALDIRI · hazırlık, savurma, takip (iki elle kılıç)", attacks),
+        ("SAHNEDE GERÇEK BOYUT · oyun 2x · 270x480 tuval (2x gösterim) · amber: güvenli alan, kesikli: bantlar", scenes),
     ]
     rows = []
     for title, body in sections:
