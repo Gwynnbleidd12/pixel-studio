@@ -6,6 +6,7 @@ Stil v2 + yerleşim v2; render her zaman --strict-safe.
 
 Kullanım:
   python videos/003_rubber_band/video.py --audio      # sadece ses: output/003_rubber_band/mix.wav (+ stem'ler)
+  python videos/003_rubber_band/video.py --strict-safe --tag v2   # yeni render, eskisinin üstüne yazmaz
 """
 import sys
 from pathlib import Path
@@ -222,8 +223,19 @@ CUES = Cues([
 ])
 
 
+def _tag():
+    """--tag NAME: çıktılar eski dosyaların üstüne yazılmaz; stem'ler ve sessiz video
+    output/003_rubber_band/NAME/ altına, son video 003_rubber_band_NAME.mp4 olarak yazılır."""
+    return sys.argv[sys.argv.index("--tag") + 1] if "--tag" in sys.argv else None
+
+
+def _out(name):
+    t = _tag()
+    return output_path(f"{VIDEO_ID}/{t}/{name}" if t else f"{VIDEO_ID}/{name}")
+
+
 def render_audio(out_dir=None):
-    out_dir = out_dir or str(Path(output_path(f"{VIDEO_ID}/mix.wav")).parent)
+    out_dir = out_dir or str(Path(_out("mix.wav")).parent)
     tl = CUES.to_timeline(AudioTimeline(bus_gain={"music": 0.7, "sfx": 1.0, "ticks": 0.6}, fps=FPS))
     return tl.render_stems(out_dir, TOTAL, loop=True)
 
@@ -656,17 +668,20 @@ def preview(items=None):
         for r_, row in enumerate(rows):
             for c_, t in enumerate(row):
                 sheet.paste(t, (8 + c_ * cw, 8 + r_ * ch))
-        out = output_path(f"{VIDEO_ID}/preview{suffix}_sheet.png")
+        out = _out(f"preview{suffix}_sheet.png")
         sheet.save(out)
         outs.append(out)
         for _, f, im in frames:
-            upscale(fx_(im), 2).save(output_path(f"{VIDEO_ID}/preview/f{f:04d}{suffix}.png"))
+            upscale(fx_(im), 2).save(_out(f"preview/f{f:04d}{suffix}.png"))
     safe_zone.check(strict="--strict-safe" in sys.argv)
     return outs
 
 
 def render_video():
-    silent = output_path(f"{VIDEO_ID}/video_silent.mp4")
+    silent = _out("video_silent.mp4")
+    final = output_path(f"{VIDEO_ID}/{VIDEO_ID}_{_tag()}.mp4" if _tag() else f"{VIDEO_ID}/{VIDEO_ID}.mp4")
+    if _tag() and Path(final).exists():
+        raise SystemExit(f"{final} zaten var; üstüne yazılmaz (başka bir --tag ver)")
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
            "-s", f"{W * K}x{H * K}", "-r", str(FPS), "-i", "-",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
@@ -678,7 +693,6 @@ def render_video():
     pr.stdin.close(); pr.wait()
     safe_zone.check(strict="--strict-safe" in sys.argv)   # hata varsa son MP4 üretilmez
     stems = render_audio()
-    final = output_path(f"{VIDEO_ID}/{VIDEO_ID}.mp4")
     mux(silent, stems["mix"], final)
     return final
 

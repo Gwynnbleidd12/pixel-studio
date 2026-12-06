@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw, ImageFont
 import numpy as np
 import math, os
 from .safe_zone import tracked   # güvenli alan ölçümü (kayıt kapalıyken etkisiz)
+from . import style
 
 # Yollar bu dosyanın konumundan bulunur; komut hangi klasörden çalıştırılırsa çalıştırılsın aynı kalır.
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -129,21 +130,71 @@ _GLYPH_OVERRIDES = {
                                ("###.........###", 6), ("############...", 3)]),
 }
 
-def _override(kind, size, ch):
-    """Elle çizilmiş glif varsa (x kayması, y kayması, 1 bitlik maske) döndürür, yoksa None."""
-    key = (kind, size, ch)
-    if key not in _GLYPH_OVERRIDES:
-        return None
-    if key not in _cache:
-        ox, oy, spec = _GLYPH_OVERRIDES[key]
+# ---- Stil v2 yazı aralığı (font boşluk hatası düzeltmesi, 2026-12-06)
+# Neden: Pixelify'ın küçük harfleri neredeyse eşit genişlikte (603/1000 em). "r" de tam
+# genişlikte bir kutuya çizilmiş, ama sadece üstte kanca var: kancanın altında 16'da 6-7 px
+# boşluk kalıyor. Boşluk karakteri ise 200/1000 em (16'da 3 px); kelime arası mürekkep
+# boşluğu ~4 px. Göz "r"nin altındaki boşluğu kelime arası sanıyor ("per de", "ar kası"),
+# gerçek kelime arası ise harf arasından ayırt edilmiyor ("takip et"). Fontun kerning
+# tablosu (GPOS) r çiftlerini sadece 20-30/1000 em (16'da yarım piksel) sıkıştırıyor; harf
+# harf çizdiğimiz ve Pillow'da raqm olmadığı için o da uygulanmıyordu, uygulansa da yetmezdi.
+# Çözüm (sadece style v2; v1 videoların kareleri değişmez):
+#   1. "r"nin iç sütunları çıkarıldı (kanca kısaldı): 16'da 2, 32'de 4 px daha dar.
+#   2. Boşluk 16'da 3 -> 6 px, 32'de 6 -> 12 px. Ölçü (tools/font_compare.py): kelime arası
+#      mürekkep boşluğu 16'da 4 -> 7 px, kelime içindeki en geniş boşluk ("r" altı) 8 -> 6 px.
+#      draw_words kelimeler arasına 5 px koyuyordu; artık o da v2_space kullanır (6 px).
+_V2_GLYPHS = {
+    ("title", 16, "r"): (1, 7, [(".###..", 2), ("##..##", 2), ("##....", 4)]),
+    ("title", 32, "r"): (2, 15, [("...######..", 3), ("###########", 1), ("####...####", 3),
+                                 ("####.......", 8)]),
+    ("body", 16, "r"): (1, 8, [(".###..", 1), ("##..##", 1), ("##....", 5)]),
+    ("body", 32, "r"): (2, 15, [("...#####...", 3), ("###.....###", 3), ("###........", 9)]),
+}
+_V2_ADVANCE = {("title", 16, "r"): -2, ("title", 32, "r"): -4, ("body", 16, "r"): -2, ("body", 32, "r"): -4}
+
+
+def v2_space(size):
+    """Stil v2'de kelime arası boşluk (px): 16'da 6, 32'de 12."""
+    return size * 3 // 8
+
+
+def _v2():
+    return style.current() == "v2"
+
+
+def _advance(kind, size, c):
+    """Harfin ilerleme genişliği: v1'de fonttan; v2'de boşluk ve dar 'r' düzeltmesiyle."""
+    f = _pick(kind, size, c)
+    if _v2():
+        if c == " ":
+            return v2_space(size)
+        return f.getlength(c) + _V2_ADVANCE.get((kind, size, c), 0)
+    return f.getlength(c)
+
+
+def _mask(key, table):
+    ck = ("mask",) + key + (id(table),)
+    if ck not in _cache:
+        ox, oy, spec = table[key]
         rows = [pattern for pattern, count in spec for _ in range(count)]
         mask = Image.new("1", (len(rows[0]), len(rows)))
         mask.putdata([255 if c == "#" else 0 for row in rows for c in row])
-        _cache[key] = (ox, oy, mask)
-    return _cache[key]
+        _cache[ck] = (ox, oy, mask)
+    return _cache[ck]
+
+
+def _override(kind, size, ch):
+    """Elle çizilmiş glif varsa (x kayması, y kayması, 1 bitlik maske) döndürür, yoksa None.
+    Stil v2'de önce _V2_GLYPHS'e bakılır."""
+    key = (kind, size, ch)
+    if _v2() and key in _V2_GLYPHS:
+        return _mask(key, _V2_GLYPHS)
+    if key not in _GLYPH_OVERRIDES:
+        return None
+    return _mask(key, _GLYPH_OVERRIDES)
 
 def text_width(s, kind="body", size=8, spacing=0):
-    return int(sum(_pick(kind, size, c).getlength(c) + spacing for c in s) - spacing)
+    return int(sum(_advance(kind, size, c) + spacing for c in s) - spacing)
 
 @tracked("yazı")
 def draw_text(img, xy, s, color, kind="body", size=8, shadow=None, outline=None,
@@ -165,7 +216,7 @@ def draw_text(img, xy, s, color, kind="body", size=8, shadow=None, outline=None,
                 d.bitmap((int(cx) + ox + gx, y + oy + gy), mask, fill=col)
             else:
                 d.text((cx + ox, y + oy), c, font=f, fill=col)
-            cx += f.getlength(c) + spacing
+            cx += _advance(kind, size, c) + spacing
 
     if outline:
         for ox, oy in [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1)]:

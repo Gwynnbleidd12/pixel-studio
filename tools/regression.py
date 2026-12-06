@@ -114,6 +114,17 @@ def end_card_outro():
     return [h(i.tobytes()) for i in imgs] + [h(wav_bytes(np.column_stack([sfx.chime()] * 2)))]
 
 
+def video003_v2():
+    """Video 003'ün bütün kareleri (stil v2, font düzeltmesinden sonra: 003_rubber_band_v2.mp4)."""
+    old_argv = sys.argv
+    sys.argv = ["video.py", "--none"]
+    try:
+        mod = runpy.run_path(str(ROOT / "videos/003_rubber_band/video.py"), run_name="regression")
+    finally:
+        sys.argv = old_argv
+    return [h(mod["frame"](i).tobytes()) for i in range(mod["TOTAL"])]
+
+
 CHECKS = {f"video001_{pn}": (lambda pn=pn: video_frames("videos/001_rage_pingpong/video.py", pn))
           for pn in PALETTE_NAMES}
 CHECKS["banner"] = banner_image
@@ -123,6 +134,7 @@ CHECKS["end_card_outro"] = end_card_outro
 CHECKS["layout_v2_demo"] = layout_v2_demo
 CHECKS["video002_v2"] = lambda: video002_full("v2")
 CHECKS["video002_v3"] = lambda: video002_full("safe")
+CHECKS["video003_v2"] = video003_v2
 if (ROOT / "tools" / "audio_demo.py").exists():
     CHECKS["audio_demo"] = audio_demo
 

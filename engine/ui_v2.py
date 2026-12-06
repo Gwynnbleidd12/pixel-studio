@@ -19,7 +19,7 @@ Hareket
 import math
 import numpy as np
 from PIL import Image, ImageDraw
-from .pixelkit import BAYER4, draw_text, text_width, wrap, dither_gradient
+from .pixelkit import BAYER4, draw_text, text_width, wrap, dither_gradient, v2_space
 from .props import HUD_H, _icon, _dashed, _x2_two
 from . import easing, safe_zone
 from .style import STYLE_V2 as S
@@ -325,7 +325,7 @@ def _words(img, p, x, y, words, age, step, frames, colors, size, kind):
             m = np.any(L != base, axis=-1) & (_bayer(*base.shape[:2]) < k)
             base[m] = L[m]
             img.paste(Image.fromarray(base))
-        x += text_width(w, kind, size) + 5
+        x += text_width(w, kind, size) + v2_space(size)   # 16: 6 px, 32: 12 px
     return x
 
 
