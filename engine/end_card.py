@@ -50,7 +50,7 @@ def _wrap_words(words, max_w, size=16):
 
 
 def outro_window(title, subtitle, mascot_expression="smirk", p=None, size=(270, 480), hi=(),
-                 top=118, base=None, area=None):
+                 top=118, base=None, area=None, gap=10):
     """Yeniden kullanılabilir kapanış: banner'daki Y2K pencere çerçevesi içinde 32 punto
     başlık, pencerenin altında v3 maskot büstü (2x), en altta 16 punto alt yazı.
 
@@ -60,6 +60,7 @@ def outro_window(title, subtitle, mascot_expression="smirk", p=None, size=(270, 
     base: altına çizilecek arka plan (RGB). Yoksa bg0 dolu tuval.
     area: (x0, y0, x1, y1) verilirse her şey bu kutuya sığdırılır ve dikeyde ortalanır
       (ör. safe_zone.SAFE). None: eski yerleşim (tuval genişliği, 'top').
+    gap: maskotun oturduğu çizgi ile alt yazı arası (px). Videolar 10; kapak yer için 8 kullanır.
     Döndürür: yeni RGB resim. Açılış geçişi için çağıran kod pixel_wipe(base, sonuç, k) yapar.
     """
     p = p or pal("blood_coal")
@@ -68,7 +69,7 @@ def outro_window(title, subtitle, mascot_expression="smirk", p=None, size=(270, 
     before = np.array(img) if safe_zone._frame is not None else None
     safe_zone._depth += 1          # içteki yazı/pencere çağrıları ayrı kayıt olmasın
     try:
-        _outro_draw(img, p, title, subtitle, mascot_expression, hi, top, area, W)
+        _outro_draw(img, p, title, subtitle, mascot_expression, hi, top, area, W, gap)
     finally:
         safe_zone._depth -= 1
     if before is not None:   # güvenli alan kaydı: pencere + maskot + alt yazının kutusu
@@ -78,7 +79,7 @@ def outro_window(title, subtitle, mascot_expression="smirk", p=None, size=(270, 
     return img
 
 
-def _outro_draw(img, p, title, subtitle, mascot_expression, hi, top, area, W):
+def _outro_draw(img, p, title, subtitle, mascot_expression, hi, top, area, W, gap=10):
     tw = text_width(title, "title", 32)
     if area is None:
         cx, max_w = W // 2, W - 24
@@ -88,7 +89,7 @@ def _outro_draw(img, p, title, subtitle, mascot_expression, hi, top, area, W):
         cx, max_w = (ax0 + ax1 + 1) // 2, ax1 - ax0 + 1
         bw = min(max_w - 1, max(160, tw + 16))
         n_lines = len(_wrap_words(subtitle.split(), max_w))
-        total = (9 + 42) + 10 + 112 + 10 + n_lines * 18
+        total = (9 + 42) + 10 + 112 + gap + n_lines * 18
         top = ay0 + (ay1 - ay0 + 1 - total) // 2
     box = (cx - bw // 2, top, cx + bw // 2, top + 9 + 42)
     ix0, iy0, ix1, iy1 = y2k_window(img, p, box)
@@ -99,7 +100,7 @@ def _outro_draw(img, p, title, subtitle, mascot_expression, hi, top, area, W):
     rect(img, (cx - 60, my + 112, cx + 60, my + 112), p["accent"])   # büstün oturduğu çizgi
     # alt yazı, gerekirse iki satır; vurgulu ifadelerin kelimeleri amber
     hot = {w for h in hi for w in h.split()}
-    y = my + 122
+    y = my + 112 + gap
     for line in _wrap_words(subtitle.split(), max_w):
         x = cx - text_width(" ".join(line), "title", 16) // 2
         for w in line:

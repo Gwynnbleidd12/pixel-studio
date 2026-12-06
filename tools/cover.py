@@ -1,7 +1,7 @@
 """Video kapağı: outro karesi (outro_window, maskot smirk) + üstte videonun konusu büyük başlıkla.
 
 Kullanım:
-  python tools/cover.py videos/NNN_name/video.py
+  python tools/cover.py videos/NNN_name/video.py [--tag NAME] [--replace]
 Video dosyasından okunanlar:
   COVER_TITLE        (zorunlu) kapak başlığı, ör. "HIT STOP"
   COVER_HI           (isteğe bağlı) başlıkta amber yazılacak tek kelime (en fazla 1 amber)
@@ -10,10 +10,12 @@ Video dosyasından okunanlar:
 Çıktılar (üstüne yazılmaz; dosya varsa hata verir, bilerek yenilemek için --replace):
   output/NNN_name/NNN_cover.png      1080x1920 (4x, CRT bitişi)
   output/NNN_name/NNN_cover_4k.png   2160x3840 (8x, CRT bitişi)
+  --tag NAME: NNN_cover_NAME.png / NNN_cover_4k_NAME.png (eski kapağın yanına yeni sürüm)
 
 Kurallar: başlık Pixelify 32, light, gerekirse iki satır; güvenli alanın içinde; outro
-penceresiyle arasında en az 4 px. Pencere + maskot + alt yazı başlığın altına sığmazsa alt
-yazı kapakta gizlenir (ekrana yazılır). Güvenli alan ölçümü --strict-safe gibi çalışır.
+penceresiyle arasında en az 4 px. Kapakta maskot ile alt yazı arası 8 px (videolarda 10):
+başlık yer kapladığı için alt yazı ancak böyle sığıyor. Yine de sığmazsa alt yazı kapakta
+gizlenir (ekrana yazılır). Güvenli alan ölçümü --strict-safe gibi çalışır.
 """
 import sys, runpy
 from pathlib import Path
@@ -31,11 +33,12 @@ W, H = 270, 480
 SUBTITLE = "Oyunların perde arkası için takip et."
 TITLE_LINE = 34          # 32 punto satır aralığı
 GAP = 4                  # başlık ile pencere arası en az
+SUB_GAP = 8              # maskot çizgisi ile alt yazı arası (outro_window'da varsayılan 10)
 
 
 def outro_height(subtitle, max_w):
     n = len(_wrap_words(subtitle.split(), max_w)) if subtitle else 0
-    return (9 + 42) + 10 + 112 + 10 + n * 18
+    return (9 + 42) + 10 + 112 + SUB_GAP + n * 18
 
 
 def default_background(p):
@@ -74,12 +77,12 @@ def build(mod):
     base = mod["cover_background"]() if "cover_background" in mod else default_background(p)
     ui_v2.focus_dim(base, p, (0, 0, 0, 0), 1.0, amount=0.6)       # outro'daki gibi sahne geri çekilir
     notes = []
-    # Önce alt yazıyla dene. outro_window satır başına 18 px ayırır ama son satırın mürekkebi
-    # 16 px'te biter; bu yüzden alanı 2 px aşağı uzatıp sonucu güvenli alan kontrolüyle ölçeriz.
-    for subtitle, slack in ((SUBTITLE, 2), ("", 0)):
-        a = (area[0], area[1], area[2], area[3] + slack)
+    # Önce alt yazıyla dene; güvenli alan kontrolünden geçmezse alt yazısız çiz.
+    # (Alanı aşağı uzatmak işe yaramıyor: ortalama pencereyi de iter, alt yazının konturu
+    # güvenli alanın 1 px dışına taşar.)
+    for subtitle in (SUBTITLE, ""):
         try:
-            img = draw_cover(mod, p, base, lines, y0, hi, subtitle, a)
+            img = draw_cover(mod, p, base, lines, y0, hi, subtitle, area)
             break
         except RuntimeError as e:
             notes.append(f"alt yazı gizlendi: alt yazıyla güvenli alan kontrolü geçmedi ({e})")
@@ -92,7 +95,7 @@ def draw_cover(mod, p, base, lines, y0, hi, subtitle, area):
     safe_zone.reset()
     safe_zone.begin_frame(0)
     img = outro_window("Gwynbleiddev", subtitle, "smirk", p=p, size=(W, H), hi=("takip et.",), base=base,
-                       area=area)
+                       area=area, gap=SUB_GAP)
     for i, l in enumerate(lines):
         if hi and hi in l.split():
             x = W // 2 - text_width(l, "title", 32) // 2
@@ -119,7 +122,9 @@ def main():
         sys.argv = old
     vid = path.parent.name
     num = vid.split("_")[0]
-    outs = [output_path(f"{vid}/{num}_cover.png"), output_path(f"{vid}/{num}_cover_4k.png")]
+    tag = sys.argv[sys.argv.index("--tag") + 1] if "--tag" in sys.argv else ""
+    sfx = f"_{tag}" if tag else ""
+    outs = [output_path(f"{vid}/{num}_cover{sfx}.png"), output_path(f"{vid}/{num}_cover_4k{sfx}.png")]
     for o in outs:
         if Path(o).exists() and "--replace" not in sys.argv:
             raise SystemExit(f"{o} zaten var; üstüne yazılmaz")
