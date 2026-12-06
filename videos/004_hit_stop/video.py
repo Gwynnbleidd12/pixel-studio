@@ -492,9 +492,16 @@ def outro_expression(o):
     return "smirk" if o >= 70 else "idle"
 
 
-def cover_background():
-    """tools/cover.py: kapağın arka planı, outro'nun altındaki sahneyle aynı kare."""
-    return scene(OUTRO - 1, chibi=False)[0]
+def cover_background(clear=None):
+    """tools/cover.py: kapağın arka planı, outro'nun altındaki sahneyle aynı kare.
+    clear: başlığın mürekkep kutusu (tuval pikseli). Çevresindeki 4 px içine düşen yıldızlar
+    silinir (gökyüzü geri konur); yoksa "S"nin üstündeki yıldız harfi "Š" gibi gösteriyordu."""
+    g, _ = game_scene(OUTRO - 1, chibi=False)
+    if clear:
+        x0, y0, x1, y1 = clear[0] - 4, clear[1] - 4, clear[2] + 4, clear[3] + 4
+        box = (max(0, x0 // G), max(0, y0 // G), x1 // G + 1, y1 // G + 1)   # oyun pikseli: yıldızın tamamı
+        g.paste(_sky().crop(box), box[:2])
+    return upscale(g, G)
 
 
 def outro_frame(f):

@@ -5,7 +5,9 @@ Kullanım:
 Video dosyasından okunanlar:
   COVER_TITLE        (zorunlu) kapak başlığı, ör. "HIT STOP"
   COVER_HI           (isteğe bağlı) başlıkta amber yazılacak tek kelime (en fazla 1 amber)
-  cover_background() (isteğe bağlı) 270x480 arka plan; yoksa gece + ay + sur
+  cover_background() (isteğe bağlı) 270x480 arka plan; yoksa gece + ay + sur.
+                     cover_background(clear) şeklindeyse başlığın mürekkep kutusu (x0, y0, x1, y1)
+                     verilir: video o kutunun çevresini (ör. yıldızlardan) temizleyebilir.
   draw_watermark(img)(isteğe bağlı) @Gwynbleiddev filigranı
 Çıktılar (üstüne yazılmaz; dosya varsa hata verir, bilerek yenilemek için --replace):
   output/NNN_name/NNN_cover.png      1080x1920 (4x, CRT bitişi)
@@ -61,6 +63,17 @@ def title_ink_box(lines, y0):
     return rows.min(), rows.max()
 
 
+def title_ink_rect(lines, y0):
+    """Başlığın tam mürekkep kutusu (x0, y0, x1, y1), gölge (+1 sağ/alt) dahil."""
+    import numpy as np
+    probe = Image.new("RGB", (W, H), (0, 0, 0))
+    for i, l in enumerate(lines):
+        draw_text(probe, (W // 2, y0 + i * TITLE_LINE), l, (255, 255, 255), "title", 32, center=True)
+    a = np.array(probe).any(-1)
+    rows, cols = np.where(a.any(1))[0], np.where(a.any(0))[0]
+    return int(cols.min()), int(rows.min()), int(cols.max()) + 1, int(rows.max()) + 1
+
+
 def build(mod):
     p = mod.get("p") or pal("blood_coal")
     title = mod["COVER_TITLE"]
@@ -74,7 +87,12 @@ def build(mod):
     _, bottom = title_ink_box(lines, y0)
     # +1 başlığın gölgesi, +1 pencerenin dış çerçevesi (y2k_window kutunun 1 px dışını boyar)
     area = (SAFE[0] + 1, bottom + 1 + 1 + GAP + 1, SAFE[2] - 1, SAFE[3])
-    base = mod["cover_background"]() if "cover_background" in mod else default_background(p)
+    if "cover_background" in mod:
+        import inspect
+        bg = mod["cover_background"]
+        base = bg(title_ink_rect(lines, y0)) if inspect.signature(bg).parameters else bg()
+    else:
+        base = default_background(p)
     ui_v2.focus_dim(base, p, (0, 0, 0, 0), 1.0, amount=0.6)       # outro'daki gibi sahne geri çekilir
     notes = []
     # Önce alt yazıyla dene; güvenli alan kontrolünden geçmezse alt yazısız çiz.
