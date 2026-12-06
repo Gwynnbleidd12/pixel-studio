@@ -446,7 +446,7 @@ def _sky():
     return img
 
 
-def game_scene(f, hero=True):
+def game_scene(f, hero=True, enemy=True):
     """Oyun karesi (135x240). Döndürür (resim, bilgi). Saldıran (şövalye) ve vurulan (zombi)
     ikisi de donar: pozları oyun saatinden (CLOCK) gelir, donmada saat durur."""
     g = CLOCK[f]
@@ -471,8 +471,9 @@ def game_scene(f, hero=True):
         zf = hs.flash_sprite(zf, p, 0.25)                # tek kare, seyrek dither: gövde görünür kalır
     sx, sy = HS.shake(f)                                 # titreme: sadece çizim (hitbox sabit)
     sx, sy = sx or sy, 0                                 # zombi yerde de havada da yana titrer
-    img.paste(zf, (zx + sx, ZY - jy + sy), zf)
-    if HITBOX_SPAN[0] <= f < HITBOX_SPAN[1]:
+    if enemy:
+        img.paste(zf, (zx + sx, ZY - jy + sy), zf)
+    if enemy and HITBOX_SPAN[0] <= f < HITBOX_SPAN[1]:
         hitbox_outline(img, p, zombie_hitbox(zx, ZY - jy, "left"), blink=(f // 4) % 2 == 0)
     # --- şövalye
     if hero:
@@ -588,7 +589,7 @@ def cover_background(clear=None):
     """tools/cover.py: kapağın arka planı, outro'nun altındaki sahneyle aynı kare.
     clear: başlığın mürekkep kutusu (tuval pikseli). Çevresindeki 4 px içine düşen yıldızlar
     silinir (gökyüzü geri konur); yoksa "S"nin üstündeki yıldız harfi "Š" gibi gösteriyordu."""
-    g, _ = game_scene(OUTRO - 1, hero=False)
+    g, _ = game_scene(OUTRO - 1, hero=False, enemy=False)   # kapakta zombi yok: maskotun arkasında leke gibiydi
     if clear:
         x0, y0, x1, y1 = clear[0] - 4, clear[1] - 4, clear[2] + 4, clear[3] + 4
         box = (max(0, x0 // G), max(0, y0 // G), x1 // G + 1, y1 // G + 1)   # oyun pikseli: yıldızın tamamı
