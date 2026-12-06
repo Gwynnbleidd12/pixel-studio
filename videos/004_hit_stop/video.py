@@ -8,6 +8,7 @@ Stil v2 + yerleşim v2; render her zaman --strict-safe. Son kare ilk kareye bağ
 
 Kullanım:
   python videos/004_hit_stop/video.py --audio                  # sadece ses (mix.wav + stem'ler)
+  python videos/004_hit_stop/video.py --music-demo --phone     # müzik demoları A/B (8 ölçü)
   python videos/004_hit_stop/video.py --preview --strict-safe  # kareler + _safe kopyaları
   python videos/004_hit_stop/video.py --strict-safe            # tam render + ses
   python tools/safe_check.py videos/004_hit_stop/video.py --strict-safe
@@ -20,7 +21,12 @@ import numpy as np
 from engine.audio import *
 from engine.audio.synth import samples, sine, sweep, decay, drive, fade, pulse, lowpass
 from engine.pixelkit import output_path
-from engine.hit_stop import hit_cue, HitStop
+from engine.hit_stop import hit_cue as _hit_cue, HitStop
+
+# Zombiye vuruş: sesi stop_hit (müzikal impact + ete vuruş; metal tıngırtısı yok)
+def hit_cue(frame, weight="medium", **kw):
+    kw.setdefault("sound", lambda w=weight: stop_hit(w))
+    return _hit_cue(frame, weight, material="flesh", **kw)
 
 VIDEO_ID = Path(__file__).resolve().parent.name
 COVER_TITLE = "HIT STOP"                 # tools/cover.py kapak başlığı
@@ -36,47 +42,105 @@ def B(n, b=1):
 
 
 # ---------------------------------------------------------------- MÜZİK
-LEVELS = ["full", "full", "full", "full", "full", "full", "thin", "thin", "full", "fill10",
-          "full", "full", "full", "full", "full", "thin", "thin", "thin", "full", "full",
-          "full", "thin", "thin", "thin", "build"]
-assert len(LEVELS) == BARS
+# "Durmalı" (stop-time) metal riff, E Frigyen (E-F yarım ses), 120 BPM. Müzik hit stop'u
+# anlatır: her vuruşta bütün müzik aynı anda kesilir (hit cue'sunun mute'u), donma boyunca
+# yalnız darbe ve kuyruğu duyulur, donma bitince riff ölçü ızgarasındaki yerinden devam eder.
+# Varyant A: half-time davul (kick 1, trampet 3). B: düz davul (trampet 2 ve 4).
+MUSIC_VARIANT = "B"                      # seçilen: düz davul (demo: --music-demo)
+ACCENT_BELL = "x..............."
+_ = None
+# Lead melodisi (E Frigyen dereceleri, E4 = 0, E5 = 7; _ = sus). Dört ölçülük cümle.
+LEAD = [
+    (7, _, _, _, 8, _, 7, _, 5, _, _, _, 4, _, _, _),    # Em: E5 F5 E5 C5 B4 (E-F vurgusu)
+    (5, _, _, _, 4, _, 3, _, 1, _, _, _, 0, _, _, _),    # F : C5 B4 A4 F4 E4
+    (0, _, 1, _, 3, _, 4, _, 7, _, _, _, _, _, _, _),    # Em: E4 F4 A4 B4 E5 (yükselir)
+    (6, _, _, _, 5, _, 4, _, 3, _, _, _, 1, _, _, _),    # D : D5 C5 B4 A4 F4 -> E'ye çeker
+]
+LEAD_END = (7, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _)     # 25: E5 uzun, çözülme
+CHORD_CYCLE = ("Em", "F", "Em", "D")
+TREMOLO_FRAMES = 30                      # 16-17: donma bitince lead 1 sn sönerek titrer
 
 
-def _chord(i):
-    if i < 10:
-        return PROGRESSION[i % 4]
-    if i == 23:
-        return "Dm"                      # kapanış: Dm'ye çözülür
-    if i == 24:
-        return "A"                       # son ölçü A: başa sarınca ilk ölçünün Dm'sine bağlanır
-    return PROGRESSION[(i - 10) % 4]     # 11. ölçüde (HIT STOP) ilerleme Dm'den yeniden başlar
-
-
-def song_bars():
+def metal_bars(variant=None, n=BARS):
+    """Ölçü listesi (ölçü numaraları senaryodakiyle aynı; m = ölçü). Duruşlar burada değil,
+    CUES'taki hit cue'larının mute'unda."""
+    drum = "half" if (variant or MUSIC_VARIANT) == "A" else "straight"
     out = []
-    for i, lv in enumerate(LEVELS):
-        ch = _chord(i)
-        if lv == "fill10":   # 10. ölçü: 3. vuruş sessiz (cue ile), 4. vuruşta snare dolgusu
-            out.append(Bar("thin", ch, patterns={"kick": "x...x...........", "tick": "..x...x.........",
-                                                  "snare": "............x.xx"}))
+    for i in range(n):
+        m = i + 1
+        k = (m - 11) % 4                 # 11'de (HIT STOP) ilerleme ve lead cümlesi Em'den başlar
+        ch = CHORD_CYCLE[i % 4] if m < 11 else CHORD_CYCLE[k]
+        lead = LEAD[k] if (11 <= m <= 17 or m in (20, 21)) else None
+        if m in (3, 4):                  # donmasız: riff akar, vurgu yok, bilerek yavan
+            out.append(Bar(drum, ch, mute=("pad",)))
+        elif m == 1:                     # kare 0: dev vuruşun çanı, riff hemen başlar
+            out.append(Bar(drum, ch, patterns={"bell": ACCENT_BELL}))
+        elif m == 11:                    # nakarat: lead ilk kez girer, çanla
+            out.append(Bar(drum, ch, patterns={"bell": ACCENT_BELL}, melody=lead))
+        elif m in (22, 23):              # incelir: sadece koro pedi (+ soru blip'i, cue)
+            out.append(Bar("pad", ch))
+        elif m == 24:                    # E'ye çözülür (majör, son akor): ped + çan
+            out.append(Bar("pad", "E", patterns={"bell": ACCENT_BELL}))
+        elif m == 25:                    # E pedalında riff + uzun E5, sonda trampet dolgusu:
+            out.append(Bar(drum, "E5", melody=LEAD_END,     # döngüde kare 0'daki dev vuruşa bağlanır
+                           patterns={"snare": "....x.......x.xx"}))
         else:
-            out.append(Bar(lv, ch))
+            out.append(Bar(drum, ch, melody=lead))
     return out
 
 
-def music():
-    return Song(song_bars(), bpm=120).render(loop=True)
+def music(variant=None, bars=BARS):
+    """Müzik bus'ı. Lead ayrı çizilir: 16-17'de (TİTREME) donma bitince sönerek titrer
+    ('hit_rattle' cue'larından). Bant durması (7-8) 'tape_stop' cue'sundan okunur."""
+    from dataclasses import replace
+    bl = metal_bars(variant, bars)
+    kw = dict(bpm=120, key="E", mode="phrygian")
+    loop = bars == BARS
+    x = Song([replace(b, mute=tuple(b.mute) + ("lead",)) for b in bl], **kw).render(loop=loop)
+    if any(b.melody for b in bl):
+        ld = Song([replace(b, play=("lead",)) for b in bl], **kw).render(loop=loop)
+        for c in CUES:
+            if c.kind == "hit_rattle" and c.frame < bar(bars):
+                h = next(h for h in CUES if h.kind == "hit" and h.frame == c.frame)
+                ld = instruments.tremolo(ld, frame_to_sample(c.frame + h["frames"]),
+                                         frame_to_sample(TREMOLO_FRAMES), rate=(16.0, 4.0), depth=(1.0, 0.15))
+        x = x + ld
+    for c in CUES:
+        if c.kind == "tape_stop" and c.frame < bar(bars):
+            x = fx.tape_stop(x, frame_to_sample(c.frame), (c["until"] - c.frame) / FPS, tail_silence=False)
+    return x
 
 
 # ---------------------------------------------------------------- VİDEOYA ÖZEL SESLER
 def giant_impact():
-    """HIT STOP başlığının dev vuruşu: ağır vuruş + yavaş sönen alçak gövde (yer sarsılır)."""
-    hit = sfx.hit_impact("heavy")
-    n = samples(1.0)
+    """HIT STOP başlığının dev vuruşu: en büyük impact (alt oktavlı) + ete vuruş."""
+    return stop_hit("giant")
+
+
+def stop_hit(weight):
+    """Durmalı vuruş: müzik kesilir, yalnız bu duyulur. Müzikal impact (bas güm, ağırda
+    alt oktav) + ete vuruş (tok, metal tıngırtısı yok)."""
+    imp = instruments.impact(weight)
+    flesh = sfx.hit_impact("heavy" if weight == "giant" else weight, material="flesh")
+    x = np.zeros(max(len(imp), len(flesh)))
+    x[:len(imp)] += imp * 0.8
+    x[:len(flesh)] += flesh * 0.7
+    return x / np.max(np.abs(x))
+
+
+def intro_stab():
+    """Kare 0: dev vuruş (impact + çan + koro stab). Sessiz giriş yok; döngüde son ölçü
+    buraya bağlanır."""
+    n = samples(1.4)
     x = np.zeros(n)
-    x[:len(hit)] += hit
-    x += drive(sine(sweep(70, 32, n), n), 2.5) * decay(n, 0.25) * 0.6
-    return fade(x / np.max(np.abs(x)) * 0.75, 0.0005, 0.05)
+    imp = instruments.impact("giant")
+    x[:len(imp)] += imp * 0.9
+    for midi, g in ((64, 0.35), (71, 0.2)):                       # E4 + B4 çan
+        x += instruments.bell(midi_to_hz(midi), n) * g
+    stab = instruments.choir_pad([midi_to_hz(m) for m in (52, 55, 59, 64)], samples(0.6), attack=0.01,
+                                 release=0.45)
+    x[:len(stab)] += stab * 0.35
+    return fade(x / np.max(np.abs(x)), 0.0005, 0.05)
 
 
 def question_blip():
@@ -115,6 +179,7 @@ def plain_hit(frame):
 
 CUES = Cues([
     cue(0, "music", sound=music, bus="music"),
+    cue(0, "intro_stab", sound=intro_stab, gain=1.0),
     # 1-2: hook
     T(0, "Bu vuruş neden bu kadar sert hissettiriyor?"),
     hit_cue(2, "medium"),
@@ -134,10 +199,12 @@ CUES = Cues([
     hit_cue(B(6, 3), "heavy", mute=beat(1)),
     # 7-8: ağır çekim, 8 oyun karesi = 64 video karesi; her oyun karesinde tık; sonra bas
     T(B(7), "Yavaşlatalım: oyun 8 kare duruyor."),
+    cue(B(7), "tape_stop", sound=None, until=SLOW_HIT),           # müzik yavaşlayıp durur
     hit_cue(SLOW_HIT, "heavy", frames=SLOW_FREEZE, slow=SLOW_STEP, sound=None, mute=SLOW_FREEZE),
     cue(SLOW_HIT, "slow_ticks", sound=SLOW_AUDIO, bus="ticks", gain=1.0),
     *tick_cues(SLOW_STARTS, SLOW_HIT, kind="count"),
-    cue(SLOW_RELEASE, "bass_open", sound=lambda: sfx.hit_impact("heavy"), gain=1.0),
+    cue(SLOW_RELEASE, "bass_open", sound=lambda: instruments.impact("heavy"), gain=1.0,
+        mute=B(8, 3) - SLOW_RELEASE),                              # riff bir sonraki vuruşta döner
     T(B(8), "Saniyenin küçücük bir parçası."),
     # 9: normal hız, peş peşe iki vuruş
     T(B(9), "Gözün yakalamıyor ama vuruşu hissediyorsun."),
@@ -209,6 +276,39 @@ def build_timeline():
     return CUES.to_timeline(AudioTimeline(bus_gain={"music": 0.7, "sfx": 1.0, "ticks": 0.6}, fps=FPS))
 
 
+DEMO_BARS = 8
+
+
+def music_demo_timeline(variant):
+    """Müzik demosu: ilk 8 ölçü, videonun CUES'u (vuruşlar, duruşlar, bant durması) ile;
+    müzik cue'su yalnız 'variant' ile değişir."""
+    n = bar(DEMO_BARS)
+    items = [c for c in CUES if c.frame < n and c.kind != "music"]
+    items.append(cue(0, "music", sound=lambda: music(variant, DEMO_BARS), bus="music"))
+    return Cues(items).to_timeline(AudioTimeline(bus_gain={"music": 0.7, "sfx": 1.0, "ticks": 0.6}, fps=FPS))
+
+
+def render_music_demos(phone=False):
+    """output/004_hit_stop/music_demo_A.wav, _B.wav (+ phone_sim/ kopyaları). Var olanın
+    üstüne yazmaz: dosyalar varsa _v2, _v3 ... eki alır."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+    from audio_demo import phone_sim
+    out = {}
+    k = 1
+    while any(Path(output_path(f"{VIDEO_ID}/{d}music_demo_{v}{'' if k == 1 else f'_v{k}'}.wav")).exists()
+              for v in "AB" for d in ("", "phone_sim/")):
+        k += 1                                           # var olanın üstüne yazma: _v2, _v3 ...
+    sfx_ = "" if k == 1 else f"_v{k}"
+    for v in ("A", "B"):
+        path = output_path(f"{VIDEO_ID}/music_demo_{v}{sfx_}.wav")
+        phone_path = output_path(f"{VIDEO_ID}/phone_sim/music_demo_{v}{sfx_}.wav")
+        res = music_demo_timeline(v).render(bar(DEMO_BARS))
+        out[v] = (write_wav(path, res["mix"]), res)
+        if phone:
+            write_wav(phone_path, phone_sim(res["mix"]))
+    return out
+
+
 def render_audio(out_dir=None):
     out_dir = out_dir or str(Path(_out("mix.wav")).parent)
     return build_timeline().render_stems(out_dir, TOTAL, loop=True)
@@ -224,9 +324,10 @@ from engine.easing import tween, clamp01
 from engine.style import STYLE_V2 as S
 from engine.safe_zone import SAFE
 from engine.tiles.rampart import draw_rampart
-from engine.sprites.chibi_mascot import chibi_frames, draw_attack
-from engine.sprites.bat import bat_frames, FLAP_CYCLE
-from engine.sprites.hit_spark import draw_spark
+from engine.sprites.knight_mascot import draw_knight_attack, draw_knight_idle_sword, H as KH
+from engine.sprites.zombie import zombie_frames, zombie_pose, hitbox as zombie_hitbox, FOOT_Y as ZFOOT
+from engine.sprites.impact_ring import draw_impact_ring
+from engine.sprites.hit_spark import draw_spark, draw_glint
 from engine.end_card import outro_window
 
 style.use("v2")
@@ -247,16 +348,17 @@ EXIT = S["exit_frames"]
 CH_SHOW = 45                             # bölüm etiketi kaç kare görünür (3 öğe kuralı)
 OUTRO = B(24)
 
-# ---- oyun dünyası (90x160 oyun pikseli, tuvale 3x büyütülür: chibi telefonda 72 px boyunda)
-G = 3
+# ---- oyun dünyası (135x240 oyun pikseli, tuvale 2x büyütülür: şövalye tuvalde 88 px boyunda)
+G = 2
 GW, GH = W // G, H // G
-GROUND = 88                              # surun üst kenarı (tuvalde 264)
-PX, PY = 18, GROUND - 23                 # chibi sol üst (ayak tabanı zeminde)
-BX, BY = PX + 24, GROUND - 13            # yarasa sol üst (kılıcın ucu gövdesine değer)
-AIR = 18                                 # havada vuruş yüksekliği
-CONTACT = (PX + 26, PY + 15)             # kılıç ile yarasanın değdiği nokta
-KB = {"plain": 2, "light": 3, "medium": 5, "heavy": 7}   # geri itilme (oyun pikseli)
-MOON = (72, 52)
+GROUND = 132                             # surun üst kenarı (tuvalde 264)
+KX, KY = 34, GROUND - KH + 1             # şövalye sol üst (ayak tabanı zeminde)
+ZX, ZY = 72, GROUND - 1 - ZFOOT          # zombi tuvalinin sol üstü (ayak tabanı zeminde)
+AIR = 10                                 # 12-13: havada vuruş yüksekliği (ikisi birlikte)
+CONTACT = (ZX + 11, KY + 17)             # bıçağın zombiye değdiği nokta (savurmada kılıç yüksekliği)
+KB = {"plain": 3, "light": 4, "medium": 7, "heavy": 10}  # geri itilme (oyun pikseli)
+MOON = (108, 78)                         # tuvalde (216, 156): eski yerinde
+HITBOX_SPAN = (B(16), B(18))             # hitbox çizgisi yalnızca TİTREME bölümünde
 
 TEXT_CUES = [c for c in CUES if c.kind == "text"]
 HIT_CUES = [c for c in CUES if c.kind == "hit"]
@@ -295,7 +397,7 @@ POWER_SPANS = [(B(14, 2), B(16))]
 QUESTION_SPANS = [(B(22) + 4, OUTRO)]
 
 
-# ---- aksiyon: her karede chibi pozu, yarasa konumu, efektler (oyun saatinden)
+# ---- aksiyon: her karede şövalye pozu, zombi konumu ve pozu, efektler (oyun saatinden)
 def hit_dt(f):
     """En ilgili vuruş ve ona göre oyun saati farkı (dt, oyun karesi; 0 = çarpma/donma).
     Önce yaklaşan vuruş (6 kare içinde), yoksa son vuruş (26 kare içinde)."""
@@ -322,31 +424,17 @@ def knockback(c, dt):
 
 
 def jump_height(dt):
-    return int(round(AIR * max(0.0, 1 - (dt / 11) ** 2))) if dt is not None and abs(dt) <= 11 else 0
+    """12-13: hazırlık yerde; savurmayla birlikte ikisi de sıçrar (3 kare), donmada havada
+    asılı kalır, sonra 10 karede yere iner."""
+    if dt is None or dt <= -3 or dt > 10:
+        return 0
+    if dt <= 0:
+        return int(round(AIR * easing.ease_out((dt + 3) / 3)))
+    return int(round(AIR * (1 - (dt / 10) ** 2)))
 
 
 def in_air_section(f):
     return B(12) <= f < B(14)
-
-
-def bat_y(f):
-    if B(12) <= f < B(12) + 12:
-        return tween(f, B(12), B(12) + 12, BY, BY - AIR, "ease_in_out")
-    if B(14) <= f < B(14) + 12:
-        return tween(f, B(14), B(14) + 12, BY - AIR, BY, "ease_in_out")
-    return BY - AIR if in_air_section(f) else BY
-
-
-def smear(img, cx, cy):
-    """Savurmanın ışık izi: kılıcın geçtiği yay (light), seyrek dither ile."""
-    d = ImageDraw.Draw(img)
-    for i in range(14):
-        a = math.radians(-110 + i * 8)
-        r = 13
-        x, y = cx + math.cos(a) * r, cy + math.sin(a) * r
-        if (i % 3) != 2:
-            d.point((round(x), round(y)), fill=p["light"])
-        d.point((round(cx + math.cos(a) * (r - 2)), round(cy + math.sin(a) * (r - 2))), fill=p["moon"])
 
 
 @lru_cache(maxsize=None)
@@ -357,55 +445,58 @@ def _sky():
     return img
 
 
-def game_scene(f, chibi=True):
-    """Oyun karesi (135x240). Döndürür (resim, bilgi)."""
+def game_scene(f, hero=True):
+    """Oyun karesi (135x240). Döndürür (resim, bilgi). Saldıran (şövalye) ve vurulan (zombi)
+    ikisi de donar: pozları oyun saatinden (CLOCK) gelir, donmada saat durur."""
     g = CLOCK[f]
     gi = int(g)
     img = _sky().copy()
     stars(img, p, seed=9, n=28, area=(0, 0, GW, GROUND - 20), t=g / 30)
     draw_rampart(img, p, GROUND)
     c, dt = hit_dt(f)
-    air = in_air_section(f)
-    # --- yarasa
-    by = bat_y(f)
-    bx = BX + (knockback(c, dt) if c is not None else 0)
-    by += 0 if HS.frozen(f) else (1 if (gi // 6) % 2 else 0)
-    sx, sy = HS.shake(f)                             # titreme: sadece çizim (hitbox sabit)
-    bat = bat_frames(p)["flap"][FLAP_CYCLE[(gi // 3) % 4]]
-    k = HS.flash(f)
-    if c is not None and not c.data.get("plain"):
-        bat = hs.flash_sprite(bat, p, k)
-    img.paste(bat, (bx + sx, by + sy), bat)
-    # --- chibi
-    if chibi:
-        jy = jump_height(dt) if (air and c is not None and c.data.get("air")) else 0
-        y = PY - jy
-        if B(22) <= f < OUTRO:
-            fr = chibi_frames(p)["shrug"][(f // 15) % 2]
-            img.paste(fr, (PX, PY), fr)
-        elif c is not None and -6 <= dt <= 6:
+    hit = c is not None and c.frame <= f                 # çarpma oldu (donma ya da sonrası)
+    real = hit and not c.data.get("plain")
+    jy = jump_height(dt) if (in_air_section(f) and c is not None and c.data.get("air")) else 0
+    # --- zombi: çarpmaya kadar idle; donmada 'hit' + titreme; sonra hit > recover > idle
+    zx = ZX + (knockback(c, dt) if c is not None else 0)
+    if hit and dt <= 0:
+        pose = "hit"
+    elif hit:
+        pose = zombie_pose(dt - 1)
+    else:
+        pose = "idle"
+    zf = zombie_frames(p, "left")[pose][(gi // 10) % 2 if pose == "idle" else 0]
+    if real and HS.flash(f) >= 1:
+        zf = hs.flash_sprite(zf, p, 0.25)                # tek kare, seyrek dither: gövde görünür kalır
+    sx, sy = HS.shake(f)                                 # titreme: sadece çizim (hitbox sabit)
+    sx, sy = sx or sy, 0                                 # zombi yerde de havada da yana titrer
+    img.paste(zf, (zx + sx, ZY - jy + sy), zf)
+    if HITBOX_SPAN[0] <= f < HITBOX_SPAN[1]:
+        hitbox_outline(img, p, zombie_hitbox(zx, ZY - jy, "left"), blink=(f // 4) % 2 == 0)
+    # --- şövalye
+    if hero:
+        y = KY - jy
+        if c is not None and -6 <= dt <= 6:
             phase = 0 if dt <= -3 else (1 if dt <= 0 else 2)
-            draw_attack(img, p, PX, y, phase)
-            if phase == 1 and dt < 0:
-                smear(img, PX + 10, y + 14)
-        elif jy:
-            fr = chibi_frames(p)["jump_up" if dt < 0 else "fall"][0]
-            img.paste(fr, (PX, y), fr)
+            draw_knight_attack(img, p, KX, y, phase)
         else:
-            fr = chibi_frames(p)["blink" if (gi // 8) % 24 == 23 else "idle"][0 if (gi // 8) % 24 == 23 else (gi // 10) % 2]
-            img.paste(fr, (PX, PY), fr)
-    # --- kıvılcım + çarpma flaşı
-    if c is not None and c.frame <= f and not c.data.get("plain"):
+            blink = (gi // 8) % 24 == 23
+            draw_knight_idle_sword(img, p, KX, KY, 0 if blink else (gi // 10) % 2, "blink" if blink else "idle")
+    # --- darbe halkası (flaş noktası yalnız 0. karede) + bıçakta parıltı; 20-21'de amber kıvılcım
+    if real:
         age = (f - c.frame) // max(1, c.data.get("slow", 1))
-        cx, cy = CONTACT[0], CONTACT[1] - (AIR if c.data.get("air") else 0)
-        draw_spark(img, p, cx, cy, age, amber=c.data.get("amber", False))
-        hs.impact_flash(img, p, (cx, cy), k, radius=12)
+        cx, cy = CONTACT[0], CONTACT[1] - jy
+        draw_impact_ring(img, p, cx, cy, age)
+        if c.data.get("amber"):
+            draw_spark(img, p, cx - 3, cy - 2, age, amber=True)
+        else:
+            draw_glint(img, p, cx - 3, cy - 2, age)
     race.shake(img, *HS.screen(f))
     return img, {"hit": c, "dt": dt}
 
 
-def scene(f, chibi=True):
-    g, info = game_scene(f, chibi)
+def scene(f, hero=True):
+    g, info = game_scene(f, hero)
     return upscale(g, G), info
 
 
@@ -496,7 +587,7 @@ def cover_background(clear=None):
     """tools/cover.py: kapağın arka planı, outro'nun altındaki sahneyle aynı kare.
     clear: başlığın mürekkep kutusu (tuval pikseli). Çevresindeki 4 px içine düşen yıldızlar
     silinir (gökyüzü geri konur); yoksa "S"nin üstündeki yıldız harfi "Š" gibi gösteriyordu."""
-    g, _ = game_scene(OUTRO - 1, chibi=False)
+    g, _ = game_scene(OUTRO - 1, hero=False)
     if clear:
         x0, y0, x1, y1 = clear[0] - 4, clear[1] - 4, clear[2] + 4, clear[3] + 4
         box = (max(0, x0 // G), max(0, y0 // G), x1 // G + 1, y1 // G + 1)   # oyun pikseli: yıldızın tamamı
@@ -506,7 +597,7 @@ def cover_background(clear=None):
 
 def outro_frame(f):
     o = f - OUTRO
-    base_img = scene(OUTRO - 1, chibi=False)[0]
+    base_img = scene(OUTRO - 1, hero=False)[0]
     ui_v2.focus_dim(base_img, p, (0, 0, 0, 0), clamp01(o / 8), amount=0.6)
     win = outro_window("Gwynbleiddev", "Oyunların perde arkası için takip et.", outro_expression(o), p=p,
                        size=(W, H), hi=("takip et.",), base=base_img,
@@ -527,7 +618,7 @@ def main_frame(f):
     # 10: donmuş kare, aksiyon dışı karartılır
     k = ui_v2.focus_k(f, B(10) + 8, B(11) - 6)
     if k:
-        ui_v2.focus_dim(img, p, (G * PX - 8, G * (BY - 8), G * (BX + 28), G * GROUND), k)
+        ui_v2.focus_dim(img, p, (G * KX - 8, G * (KY - 12), G * (ZX + 24) + 8, G * GROUND), k)
     if B(11) <= f < B(12):                             # büyük başlık: sahne geri çekilir
         ui_v2.focus_dim(img, p, (0, 0, 0, 0), clamp01((f - B(11) + 1) / 6), amount=0.5)
     shake_ = (0, 0)
@@ -643,6 +734,9 @@ def render_video():
 if __name__ == "__main__":
     if "--none" in sys.argv:
         pass
+    elif "--music-demo" in sys.argv:
+        for v, (pth, _) in render_music_demos(phone="--phone" in sys.argv).items():
+            print(v, pth)
     elif "--audio" in sys.argv:
         for k, v in render_audio().items():
             print(k, v)
