@@ -34,6 +34,7 @@ FRAMES = {"light": 4, "medium": 6, "heavy": 8}       # donma (30 fps kare)
 FRAMES_60 = {k: v * 2 for k, v in FRAMES.items()}    # 60 fps karşılığı: 8 / 12 / 16
 SHAKE = {"light": 1, "medium": 2, "heavy": 3}        # vurulanın titreme genliği (oyun pikseli)
 SCREEN = {"light": 0, "medium": 1, "heavy": 2}       # ekran sarsıntısı genliği (oyun pikseli)
+GAIN = {"light": 0.7, "medium": 0.85, "heavy": 1.0}  # vuruş sesinin kazancı (ağırlaştıkça yüksek)
 
 # ekran sarsıntısı deseni: büyük başlar, birkaç karede söner (rastgele değil: her render aynı)
 _SCREEN_PATTERN = [(1.0, 0.5), (-1.0, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.0), (0.0, 0.0)]
@@ -47,6 +48,7 @@ class Hit:
     air: bool = False     # havada: titreme dikey; yerde: yatay
     shake_amp: int = None
     screen_amp: int = None
+    slow: int = 1         # ağır çekim gösterimi: titreme ve sarsıntı 'slow' karede bir adım atar
 
     def amp(self):
         return SHAKE[self.weight] if self.shake_amp is None else self.shake_amp
@@ -55,17 +57,19 @@ class Hit:
         return SCREEN[self.weight] if self.screen_amp is None else self.screen_amp
 
 
-def hit_cue(frame, weight="medium", frames=None, air=False, sound="auto", gain=1.0, pan=0.0,
-            mute=None, mute_buses=("music",), shake_amp=None, screen_amp=None, **data):
+def hit_cue(frame, weight="medium", frames=None, air=False, sound="auto", gain=None, pan=0.0,
+            mute=None, mute_buses=("music",), shake_amp=None, screen_amp=None, slow=1, **data):
     """Bir vuruş cue'su. frames: donma (varsayılan ağırlığa göre 4/6/8). sound="auto":
     sfx.hit_impact(weight); None: sessiz vuruş. mute: müziğin kaç kare susacağı
-    (varsayılan = donma süresi; 0 = susmaz)."""
+    (varsayılan = donma süresi; 0 = susmaz). slow: ağır çekim gösterimi (ör. 8 kare donma
+    64 karede gösterilir: frames=64, slow=8); titreme her 'slow' karede bir adım atar."""
     frames = FRAMES[weight] if frames is None else frames
+    gain = GAIN[weight] if gain is None else gain
     if sound == "auto":
         sound = lambda w=weight: sfx.hit_impact(w)
     return cue(frame, "hit", sound=sound, gain=gain, pan=pan, weight=weight, frames=frames, air=air,
                mute=frames if mute is None else mute, mute_buses=tuple(mute_buses),
-               shake_amp=shake_amp, screen_amp=screen_amp, **data)
+               shake_amp=shake_amp, screen_amp=screen_amp, slow=slow, **data)
 
 
 class HitStop:
@@ -75,7 +79,8 @@ class HitStop:
     @classmethod
     def from_cues(cls, cues, kind="hit"):
         return cls([Hit(c.frame, c["frames"], c["weight"], c.data.get("air", False),
-                        c.data.get("shake_amp"), c.data.get("screen_amp")) for c in cues if c.kind == kind])
+                        c.data.get("shake_amp"), c.data.get("screen_amp"), c.data.get("slow", 1))
+                    for c in cues if c.kind == kind])
 
     # ------------------------------------------------ zaman
     def active(self, f):
@@ -102,27 +107,45 @@ class HitStop:
         lost = sum(min(max(0, f - h.frame), h.frames) for h in self.hits if h.frame < f)
         return f - lost
 
+    def clock(self, n, rate=None):
+        """n karelik oyun saati dizisi (float). Donma karelerinde ilerlemez; rate(f) verilirse
+        (ör. ağır çekimde 0.25) o hızla ilerler. Animasyonlar bunu okursa donma ve ağır
+        çekim her şeye (kanat çırpma, yıldızlar...) aynı anda uygulanır."""
+        out, g = np.zeros(n), 0.0
+        for f in range(n):
+            out[f] = g
+            g += 0.0 if self.frozen(f) else (rate(f) if rate else 1.0)
+        return out
+
+    def _eff(self, f):
+        """(Hit, etkin yaş, etkin süre): ağır çekimde yaş ve süre 'slow'a bölünür."""
+        h, age = self.active(f)
+        if h is None:
+            return None, None, None
+        return h, age // h.slow, max(1, h.frames // h.slow)
+
     # ------------------------------------------------ görüntü
     def shake(self, f):
         """Vurulanın çizim kayması (dx, dy). Büyük başlar, donma boyunca küçülür, her kare
         yön değiştirir. Yerde yatay, havada dikey. Hitbox'a UYGULANMAZ."""
-        h, age = self.active(f)
+        h, age, n = self._eff(f)
         if h is None or h.amp() <= 0:
             return 0, 0
-        a = max(1, math.ceil(h.amp() * (h.frames - age) / h.frames))
+        a = max(1, math.ceil(h.amp() * (n - age) / n))
         s = 1 if age % 2 == 0 else -1
         return (0, a * s) if h.air else (a * s, 0)
 
     def screen(self, f):
         """Ekran sarsıntısı (dx, dy): donmanın ilk karelerinde, ağırlığa göre."""
-        h, age = self.active(f)
+        h, age, n = self._eff(f)
         if h is None or h.scr() <= 0 or age >= len(_SCREEN_PATTERN):
             return 0, 0
         ax, ay = _SCREEN_PATTERN[age]
         return int(round(ax * h.scr())), int(round(ay * h.scr()))
 
     def flash(self, f):
-        """Flaş gücü: çarpma karesinde 1, sonrakinde 0.5, sonra 0 (en fazla 2 parlak kare)."""
+        """Flaş gücü: çarpma karesinde 1, sonrakinde 0.5, sonra 0 (en fazla 2 parlak kare;
+        ağır çekimde de video karesiyle sayılır, BRAND kuralı)."""
         h, age = self.active(f)
         if h is None:
             return 0.0
@@ -161,15 +184,16 @@ def impact_flash(img, p, center, k, radius=18, role="glow"):
 
 
 @tracked("süre çubuğu")
-def duration_bar(img, p, rect, value, max_value, label, fill="main2", ticks=True):
+def duration_bar(img, p, rect, value, max_value, label, fill="main2", ticks=True, label_w=None):
     """Hap biçiminde süre çubuğu: solda etiket, sağda 'value / max_value' kadar dolan
     hücreli çubuk (her hücre bir kare). rect = (x0, y0, x1, y1), yüksekliği 21 önerilir.
-    Etiket light; dolgu 'fill' rolü (amber vermek ekrandaki tek amber olur)."""
+    Etiket light; dolgu 'fill' rolü (amber vermek ekrandaki tek amber olur).
+    label_w: etiket alanının sabit genişliği (etiket değişince çubuk kaymasın)."""
     from .ui_v2 import pill_chip, rounded_panel
     x0, y0, x1, y1 = rect
     rounded_panel(img, p, rect, (y1 - y0 + 1) // 2, "bg0", "mid")
     draw_text(img, (x0 + 8, y0 + 1), label, p["light"], "title", 16)
-    bx0 = x0 + 8 + text_width(label, "title", 16) + 6
+    bx0 = x0 + 8 + (label_w or text_width(label, "title", 16)) + 6
     bx1, by0, by1 = x1 - 8, y0 + 7, y1 - 7
     from PIL import ImageDraw
     d = ImageDraw.Draw(img)
