@@ -18,6 +18,22 @@ Mevcut 2D kod, objeler, ses ve videolar bu modülden etkilenmez. Yeni bağımlı
 
 **Kamera arkası:** z'si `near` (0,1) değerinden küçük olan nokta görünmez sayılır ve bölme hiç yapılmaz. Böylece kameranın arkasındaki ya da tam üstündeki nokta sıfıra bölme hatası vermez, sadece listeden düşer.
 
-**Yuvarlama:** `floor(x + 0.5)` kullanılıyor, numpy'ın `round`'u değil. `round` 2,5'i 2'ye, 3,5'i 4'e yuvarlar (çifte yuvarlama); kenarlar karede titrer. `floor(x + 0.5)` her zaman aynı yöne yuvarlar.
+**Yuvarlama:** `floor(x + 0.5)` kullanılıyor, numpy'ın `round`'u değil. `round` 2,5'i 2'ye, 3,5'i 4'e yuvarlar (çift sayıya yuvarlama); tam yarımda kalan noktalar bazen sola bazen sağa kayar. `floor(x + 0.5)` her zaman aynı yöne yuvarlar.
 
 **`tests/test_render3d.py`** aşama 1 için 10 test içerir: uzaklık iki katına çıkınca boyutun yarıya inmesi, (1,0,0)'ın y ekseninde 90° dönünce (0,0,-1)'e gitmesi, ortografik projeksiyonda boyutun değişmemesi, kamera arkasındaki noktanın hata vermeden elenmesi. Ayrıca `look_at`, `compose` sırası ve döndürmenin uzunluğu bozmadığı test edilir.
+
+---
+
+## Aşama 2: Mesh (`mesh.py`)
+
+**`engine/render3d/mesh.py`** 3D objeyi tutar: `vertices` köşelerin konumu, `faces` üçgenler (her biri üç köşe numarası), `edges` tel kafeste çizilecek kenarlar. `Mesh.from_polygons` dörtgen yüzleri üçgenlere böler ama kenarları orijinal dörtgenin çevresinden alır. Böylece küp 12 üçgenden oluşur ama sadece 12 kenarı vardır, yüzün ortasında köşegen çizgi görünmez.
+
+**Hazır şekiller:** `make_cube(size)` (8 köşe, 12 üçgen, 12 kenar), `make_pyramid(size)` (5 köşe, 6 üçgen, 8 kenar) ve `make_plane(w, d)` (yere yatan, yukarı bakan dikdörtgen). Hepsinin merkezi orijinde. Üçgenlerin köşe sırası özenle seçildi: `cross(b-a, c-a)` her zaman objenin dışına bakar. Aşama 3'te arkada kalan yüzleri elemek bu kurala dayanacak.
+
+**`load_obj(path)`** Blender'dan çıkan basit .obj dosyasını okur. Sadece `v` (köşe) ve `f` (yüz) satırlarına bakar, `vt`, `vn`, `o`, `s` gibi satırları atlar. `f 1/2/3` yazımında ilk sayıyı alır, negatif numarayı sondan sayar. Blender'da z ekseni izleyiciye doğru, bizde ileri doğru bakar; bu yüzden z'nin işareti çevrilir ve yüzlerin köşe sırası ters çevrilir, yüzler yine dışa bakar (`flip_z=False` ile kapatılabilir).
+
+**`draw_wireframe(img, p, mesh, model, camera, role)`** kenarları 1 piksel kalınlığında çizer. Çizim PIL'in `ImageDraw.line`'ı ile yapılır: bu fonksiyon anti-aliasing yapmaz, yani ara ton üretmez. Renk sadece palet rolünden gelir (`p[role]`). Kameranın arkasına uzanan kenar, aşama 1'deki gibi atılmaz: `near` düzleminde kesilir, görünen parçası çizilir.
+
+**`Camera` (math3d.py'ye eklendi)** kameranın bütün ayarlarını tek nesnede tutar: `eye`, `target`, `focal`, `center`, perspektif ya da ortografik. `camera.view()` look_at matrisini, `camera.project()` piksel koordinatını verir.
+
+**`tools/render3d_checks.py`** kontrol görsellerini `output/render3d_checks/` klasörüne çizer (video render etmez): `01_wireframe_cube.png`, gece göğü üstünde döndürülmüş tel kafes küptür. **`tests/data/quad_cube.obj`** test için küçük bir küp dosyası; içindeki dörtgen yüzler, farklı `f` yazımları ve atlanacak satırlar okuyucuyu sınar. Bu aşama 7 test ekledi; toplam 17 test var.

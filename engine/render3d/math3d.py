@@ -133,3 +133,24 @@ def project_orthographic(points, scale, center, near=None):
     visible = np.ones(len(p), dtype=bool) if near is None else p[:, 2] > near
     cx, cy = center
     return _to_pixels(cx + p[:, 0] * scale, cy - p[:, 1] * scale), visible
+
+
+# ---------------------------------------------------------------- kamera nesnesi
+class Camera:
+    """Kameranın bütün ayarları tek yerde: nerede, nereye bakıyor, nasıl çiziyor.
+    ortho=False: perspektif (focal kullanılır); ortho=True: ortografik (scale kullanılır)."""
+
+    def __init__(self, eye, target=(0, 0, 0), up=(0, 1, 0), focal=120, center=(135, 240),
+                 ortho=False, scale=20, near=NEAR):
+        self.eye, self.target, self.up = eye, target, up
+        self.focal, self.center, self.ortho, self.scale, self.near = focal, center, ortho, scale, near
+
+    def view(self):
+        """Dünya → kamera uzayı matrisi."""
+        return look_at(self.eye, self.target, self.up)
+
+    def project(self, cam_points):
+        """Kamera uzayındaki noktaları piksele çevirir: (xy int, visible)."""
+        if self.ortho:
+            return project_orthographic(cam_points, self.scale, self.center, self.near)
+        return project_perspective(cam_points, self.focal, self.center, self.near)

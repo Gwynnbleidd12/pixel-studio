@@ -8,12 +8,19 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from PIL import Image  # noqa: E402
+
+from engine.pixelkit import pal  # noqa: E402
 from engine.render3d.math3d import (  # noqa: E402
     normalize, rotate_x, rotate_y, rotate_z, translate, compose, transform_points,
-    look_at, project_perspective, project_orthographic,
+    look_at, project_perspective, project_orthographic, Camera,
+)
+from engine.render3d.mesh import (  # noqa: E402
+    Mesh, make_cube, make_pyramid, make_plane, load_obj, draw_wireframe,
 )
 
 CENTER = (135, 240)
+DATA = Path(__file__).resolve().parent / "data"
 
 
 # ---------------------------------------------------------------- aşama 1: matematik
@@ -80,6 +87,69 @@ def test_behind_camera_is_culled():
         xy, ok = project_perspective(pts, 100, CENTER)
     assert ok.tolist() == [True, False, False, False]
     assert np.isfinite(xy).all()
+
+
+# ---------------------------------------------------------------- aşama 2: mesh
+def _faces_point_outward(mesh):
+    """Her üçgenin cross(b-a, c-a) normali, merkezden yüze giden yönle aynı tarafta mı?"""
+    v, c = mesh.vertices, mesh.vertices.mean(axis=0)
+    for a, b, d in mesh.faces:
+        n = np.cross(v[b] - v[a], v[d] - v[a])
+        if np.dot(n, (v[a] + v[b] + v[d]) / 3 - c) <= 0:
+            return False
+    return True
+
+
+def test_cube_counts():
+    m = make_cube(2)
+    assert (len(m.vertices), len(m.faces), len(m.edges)) == (8, 12, 12)
+
+
+def test_pyramid_and_plane_counts():
+    py = make_pyramid(2)
+    assert (len(py.vertices), len(py.faces), len(py.edges)) == (5, 6, 8)
+    pl = make_plane(4, 2)
+    assert (len(pl.vertices), len(pl.faces), len(pl.edges)) == (4, 2, 4)
+    assert np.ptp(pl.vertices[:, 0]) == 4 and np.ptp(pl.vertices[:, 2]) == 2
+
+
+def test_faces_point_outward():
+    assert _faces_point_outward(make_cube(2))
+    assert _faces_point_outward(make_pyramid(2))
+    v = make_plane(2, 2).vertices
+    a, b, c = make_plane(2, 2).faces[0]
+    assert np.cross(v[b] - v[a], v[c] - v[a])[1] > 0   # düzlem yukarı bakar
+
+
+def test_edges_derived_from_triangles():
+    m = Mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], [[0, 1, 2], [1, 3, 2]])
+    assert len(m.edges) == 5   # paylaşılan 1-2 kenarı bir kez sayılır
+
+
+def test_obj_quads_split_into_triangles():
+    m = load_obj(DATA / "quad_cube.obj")
+    assert (len(m.vertices), len(m.faces), len(m.edges)) == (8, 12, 12)
+    assert _faces_point_outward(m)        # z çevrilince yüzler yine dışa bakar
+    assert m.vertices[:, 2].min() == -1   # vt/vn/o/s satırları karışmadı
+
+
+def test_wireframe_only_palette_color():
+    p = pal("blood_coal")
+    img = Image.new("RGB", (270, 480), p["night"])
+    before = np.array(img)
+    cam = Camera(eye=(3, 2.5, -5), focal=120, center=(135, 190))
+    draw_wireframe(img, p, make_cube(2), rotate_y(0.5), cam, "moon")
+    after = np.array(img)
+    changed = (after != before).any(axis=2)
+    assert changed.sum() > 50                                   # bir şey çizildi
+    assert (after[changed] == p["moon"]).all()                 # değişen her piksel tam palet rengi
+
+
+def test_wireframe_camera_inside_does_not_crash():
+    p = pal("blood_coal")
+    img = Image.new("RGB", (270, 480), p["night"])
+    cam = Camera(eye=(0, 0, 0), target=(0, 0, 1))   # kamera küpün tam ortasında
+    draw_wireframe(img, p, make_cube(2), np.eye(3), cam, "moon")
 
 
 # ---------------------------------------------------------------- düz çalıştırma
