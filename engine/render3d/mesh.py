@@ -17,18 +17,27 @@ class Mesh:
     """vertices (N,3) float, faces (M,3) int üçgen indeksleri, edges (K,2) int kenarlar.
     edges verilmezse üçgenlerden türetilir (her üçgen kenarı bir kez)."""
 
-    def __init__(self, vertices, faces, edges=None):
+    def __init__(self, vertices, faces, edges=None, polygon_of=None):
         self.vertices = np.asarray(vertices, dtype=float).reshape(-1, 3)
         self.faces = np.asarray(faces, dtype=int).reshape(-1, 3)
         self.edges = (edges_from_polygons(self.faces) if edges is None
                       else np.asarray(edges, dtype=int).reshape(-1, 2))
+        # polygon_of[i]: i. üçgen hangi orijinal yüzden geldi (küpte 0-5); renk vermek için
+        self.polygon_of = (np.arange(len(self.faces)) if polygon_of is None
+                           else np.asarray(polygon_of, dtype=int))
 
     @classmethod
     def from_polygons(cls, vertices, polygons):
         """Dörtgen (ya da daha çok köşeli) yüzlerden mesh: yüzler üçgenlere bölünür,
         kenarlar ise ORİJİNAL yüzlerin çevresinden alınır. Böylece küpün yüzünde
         köşegen çizgi görünmez: küp 12 üçgen ama 12 kenar."""
-        return cls(vertices, triangulate(polygons), edges_from_polygons(polygons))
+        owner = [k for k, poly in enumerate(polygons) for _ in range(len(poly) - 2)]
+        return cls(vertices, triangulate(polygons), edges_from_polygons(polygons), owner)
+
+    def roles_per_polygon(self, roles):
+        """Her orijinal yüze bir palet rolü → her üçgene rol listesi.
+        make_cube için sıra: ön, arka, sol, sağ, alt, üst."""
+        return [roles[k] for k in self.polygon_of]
 
     def __repr__(self):
         return f"Mesh({len(self.vertices)} köşe, {len(self.faces)} üçgen, {len(self.edges)} kenar)"

@@ -18,6 +18,7 @@ from engine.render3d.math3d import (  # noqa: E402
 from engine.render3d.mesh import (  # noqa: E402
     Mesh, make_cube, make_pyramid, make_plane, load_obj, draw_wireframe,
 )
+from engine.render3d.raster import RenderTarget, draw_triangle, draw_mesh  # noqa: E402
 
 CENTER = (135, 240)
 DATA = Path(__file__).resolve().parent / "data"
@@ -150,6 +151,76 @@ def test_wireframe_camera_inside_does_not_crash():
     img = Image.new("RGB", (270, 480), p["night"])
     cam = Camera(eye=(0, 0, 0), target=(0, 0, 1))   # kamera küpün tam ortasında
     draw_wireframe(img, p, make_cube(2), np.eye(3), cam, "moon")
+
+
+# ---------------------------------------------------------------- aşama 3: rasterizer
+RED, BLUE = (177, 58, 63), (18, 26, 43)
+CAM0 = dict(eye=(0, 0, 0), target=(0, 0, 1), focal=100, center=(135, 240))
+
+
+def _overlap(order):
+    rt = RenderTarget()
+    front = ([[100, 200], [180, 200], [140, 280]], [5, 5, 5], RED, 1)
+    back = ([[110, 190], [190, 230], [120, 290]], [10, 10, 10], BLUE, 2)
+    for xy, z, col, oid in (front, back) if order == 0 else (back, front):
+        draw_triangle(rt, xy, z, col, oid)
+    return rt
+
+
+def test_front_triangle_covers_back_any_order():
+    a, b = _overlap(0), _overlap(1)
+    assert a.digest() == b.digest()                       # çizim sırası sonucu değiştirmez
+    assert tuple(a.color[230, 140]) == RED and a.object_id[230, 140] == 1
+
+
+def test_backface_is_not_drawn():
+    tri = [[-1, -1, 5], [1, -1, 5], [0, 1, 5]]           # dışa bakan ok +z: kameradan uzağa
+    p = {"x": RED}
+    away = RenderTarget()
+    draw_mesh(away, p, Mesh(tri, [[0, 1, 2]]), np.eye(3), Camera(**CAM0), "x")
+    toward = RenderTarget()
+    draw_mesh(toward, p, Mesh(tri, [[0, 2, 1]]), np.eye(3), Camera(**CAM0), "x")
+    assert away.filled.sum() == 0 and toward.filled.sum() > 0
+
+
+def test_shared_edge_no_gap_no_overlap():
+    # 10x10'luk kare iki üçgenden: her piksel tam bir üçgene ait olmalı
+    t1, t2 = RenderTarget(), RenderTarget()
+    draw_triangle(t1, [[10, 10], [20, 10], [20, 20]], [5, 5, 5], RED)
+    draw_triangle(t2, [[10, 10], [20, 20], [10, 20]], [5, 5, 5], RED)
+    assert (t1.filled & t2.filled).sum() == 0
+    assert (t1.filled | t2.filled).sum() == 100
+
+
+def test_triangle_behind_camera_is_skipped():
+    rt = RenderTarget()
+    tri = Mesh([[-1, -1, 5], [0, 1, -1], [1, -1, 5]], [[0, 1, 2]])
+    draw_mesh(rt, {"x": RED}, tri, np.eye(3), Camera(**CAM0), "x", cull=False)
+    assert rt.filled.sum() == 0
+
+
+def _solid_cube():
+    p = pal("blood_coal")
+    cube = make_cube(2)
+    roles = cube.roles_per_polygon(["main2", "main", "main_dk", "moon", "brown", "light"])
+    rt = RenderTarget()
+    cam = Camera(eye=(0, 0, -6), focal=140, center=(128, 190))
+    draw_mesh(rt, p, cube, compose(rotate_x(0.45), rotate_y(0.6)), cam, roles)
+    return rt, p
+
+
+def test_render_is_deterministic():
+    assert _solid_cube()[0].digest() == _solid_cube()[0].digest()
+
+
+def test_solid_only_palette_colors_and_three_faces():
+    rt, p = _solid_cube()
+    img = rt.composite(Image.new("RGB", (270, 480), p["night"]))
+    used = {tuple(c) for c in np.array(img).reshape(-1, 3)}
+    assert used <= set(p.values())
+    # küpün aynı anda en fazla 3 yüzü görünür
+    faces_seen = {tuple(c) for c in rt.color[rt.filled]}
+    assert len(faces_seen) == 3
 
 
 # ---------------------------------------------------------------- düz çalıştırma
