@@ -19,7 +19,9 @@ from engine.render3d.mesh import (  # noqa: E402
     Mesh, make_cube, make_pyramid, make_plane, load_obj, draw_wireframe,
 )
 from engine.render3d.raster import RenderTarget, draw_triangle, draw_mesh  # noqa: E402
-from engine.render3d.shading import RAMPS, draw_shaded_mesh, ramp_pick, light_values  # noqa: E402
+from engine.render3d.shading import (  # noqa: E402
+    RAMPS, draw_shaded_mesh, ramp_pick, ramp_nearest, light_values,
+)
 
 CENTER = (135, 240)
 DATA = Path(__file__).resolve().parent / "data"
@@ -269,6 +271,35 @@ def test_shaded_only_palette_colors():
         img = rt.composite(Image.new("RGB", (270, 480), p["bg1"]))
         used = {tuple(c) for c in np.array(img).reshape(-1, 3)}
         assert used <= {p[r] for r in ramp} | {p["bg1"]}
+
+
+
+# ---------------------------------------------------------------- face_dither seçeneği
+def _lit_at(value, face_dither):
+    """Kameraya bakan üçgen, ışık değeri tam 'value' olacak şekilde (wrap=1: d = 2*value - 1)."""
+    d = 2 * value - 1
+    to_light = (np.sqrt(1 - d * d), 0, -d)            # normal (0,0,-1) ile dot = d
+    p = pal("blood_coal")
+    rt = RenderTarget()
+    tri = Mesh([[-1, -1, 5], [0, 1, 5], [1, -1, 5]], [[0, 1, 2]])
+    draw_shaded_mesh(rt, p, tri, np.eye(3), Camera(**CAM0), RAMPS["stone"],
+                     to_light=to_light, face_dither=face_dither)
+    return {tuple(c) for c in rt.color[rt.filled]}, p
+
+
+def test_ramp_nearest():
+    r = ["a", "b", "c", "d", "e"]
+    assert [ramp_nearest(v, r) for v in (0, 0.6, 0.65, 1)] == ["a", "c", "d", "e"]
+
+
+def test_face_dither_off_gives_one_flat_color():
+    cols, p = _lit_at(0.6, face_dither=False)          # stone: 0.6*4 = 2.4 → 2. basamak (mid)
+    assert cols == {p["mid"]}
+
+
+def test_face_dither_on_keeps_two_color_mix():
+    cols, p = _lit_at(0.6, face_dither=True)           # mid ile brown arası, pay 0.4
+    assert cols == {p["mid"], p["brown"]}
 
 
 # ---------------------------------------------------------------- düz çalıştırma

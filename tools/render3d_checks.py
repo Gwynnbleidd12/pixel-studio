@@ -7,11 +7,16 @@ Her görsel önce 270x480 tuvalde çizilir, sonra videodaki gibi x4 büyütülü
 import sys
 from pathlib import Path
 
-from PIL import Image
+import numpy as np
+from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from engine.pixelkit import pal, upscale, output_path, draw_text, BAYER4  # noqa: E402
-from engine.render3d.shading import RAMPS, ramp_pick, draw_shaded_mesh  # noqa: E402
+from engine.render3d.shading import (  # noqa: E402
+    RAMPS, ramp_pick, ramp_nearest, draw_shaded_mesh, face_normals, light_values,
+)
+from engine.render3d.math3d import transform_points  # noqa: E402
+from engine.render3d.raster import prepare_mesh  # noqa: E402
 from engine.render3d.math3d import Camera, rotate_x, rotate_y, compose  # noqa: E402
 from engine.render3d.mesh import make_cube, draw_wireframe  # noqa: E402
 from engine.render3d.raster import RenderTarget, draw_mesh  # noqa: E402
@@ -63,14 +68,90 @@ def check_03_ramps(p):
     return img
 
 
+def _shaded_cube(p, size, center, focal, model, ramp, face_dither, bg="bg1"):
+    img = Image.new("RGB", size, p[bg])
+    rt = RenderTarget(*size)
+    cam = Camera(eye=(0, 0, -6), focal=focal, center=center)
+    draw_shaded_mesh(rt, p, make_cube(2), model, cam, ramp, face_dither=face_dither)
+    return rt.composite(img)
+
+
+def check_07_face_dither_compare(p):
+    """Solda face_dither=True (iki renk arası dither), sağda False (en yakın tek renk).
+    Satırlar: blood ve stone rampası. Küp ve ışık 03_ramps ile aynı."""
+    img = Image.new("RGB", (W, 330), p["bg1"])
+    model = compose(rotate_x(-0.5), rotate_y(0.7))
+    draw_text(img, (24, 8), "dither", p["light"], size=16)
+    draw_text(img, (172, 8), "düz", p["light"], size=16)
+    for row, name in enumerate(("blood", "stone")):
+        y0 = 36 + row * 148
+        draw_text(img, (8, y0), name, p["moon"], size=16)
+        for col, fd in enumerate((True, False)):
+            cell = _shaded_cube(p, (130, 120), (65, 64), 95, model, RAMPS[name], fd)
+            img.paste(cell, (col * 138 + 4, y0 + 20))
+    return img
+
+
+def _step_jumps(p, ramp, tilt, step=0.25):
+    """Küp y ekseninde 0→360° dönerken, görünen bir yüzün en yakın rampa basamağının
+    değiştiği açılar (face_dither=False'ta renk burada aniden atlar)."""
+    cube = make_cube(2)
+    cam = Camera(eye=(0, 0, -6), focal=60, center=(28, 38))
+    jumps, prev = [], None
+    for a in np.arange(0, 360 + step, step):
+        model = compose(rotate_x(tilt), rotate_y(np.radians(a)))
+        world = transform_points(model, cube.vertices)
+        values = light_values(face_normals(world, cube.faces))
+        _, _, idx = prepare_mesh(cube, model, cam)
+        now = {int(cube.polygon_of[i]): ramp.index(ramp_nearest(values[i], ramp)) for i in idx}
+        if prev is not None and any(now[k] != prev[k] for k in now.keys() & prev.keys()):
+            jumps.append(float(a))
+        prev = now
+    return jumps
+
+
+def check_08_face_dither_rotation(p):
+    """Küp y ekseninde 45° aralıkla 8 kare; üst satır face_dither=True, alt satır False.
+    Her satırın altındaki çizgi 0→360°: açık çentik = kare açısı, amber çentik = düz modda
+    bir yüzün rengi basamak atlıyor (0,25° adımla hesaplandı)."""
+    ramp, tilt = RAMPS["blood"], -0.5
+    cw, ch, x0 = 56, 72, 8
+    img = Image.new("RGB", (x0 * 2 + cw * 8, 256), p["bg1"])
+    jumps = _step_jumps(p, ramp, tilt)
+    d = ImageDraw.Draw(img)
+    for row, (label, fd) in enumerate((("dither", True), ("düz", False))):
+        y0 = 6 + row * 122
+        draw_text(img, (x0, y0), label, p["light"], size=16)
+        for k in range(8):
+            model = compose(rotate_x(tilt), rotate_y(np.radians(k * 45)))
+            img.paste(_shaded_cube(p, (cw, ch), (28, 38), 60, model, ramp, fd), (x0 + k * cw, y0 + 20))
+            draw_text(img, (x0 + k * cw + 4, y0 + 22), f"{k * 45}", p["mid"], kind="retro", size=8)
+        ly = y0 + 20 + ch + 8                               # zaman çizgisi
+        d.line([(x0, ly), (x0 + cw * 8 - 1, ly)], fill=p["mid"])
+        to_x = lambda a: x0 + int(round(a / 45 * cw)) + cw // 2
+        for k in range(8):
+            d.line([(to_x(k * 45), ly - 2), (to_x(k * 45), ly + 2)], fill=p["moon"])
+        if not fd:
+            for a in jumps:
+                x = to_x(a) if to_x(a) < x0 + cw * 8 else to_x(a - 360)
+                d.line([(x, ly - 4), (x, ly + 4)], fill=p["accent"])
+    return img, jumps
+
+
 def main():
     p = pal("blood_coal")
     checks = {"01_wireframe_cube.png": check_01_wireframe_cube,
               "02_solid_cube.png": check_02_solid_cube,
-              "03_ramps.png": check_03_ramps}
+              "03_ramps.png": check_03_ramps,
+              "07_face_dither_compare.png": check_07_face_dither_compare,
+              "08_face_dither_rotation.png": check_08_face_dither_rotation}
     for name, fn in checks.items():
+        out = fn(p)
+        if isinstance(out, tuple):                 # 08 ayrıca basamak atlama açılarını döndürür
+            out, jumps = out
+            print("  basamak atlama açıları:", ", ".join(f"{a:g}°" for a in jumps))
         path = output_path(f"render3d_checks/{name}")
-        upscale(fn(p), K).save(path)
+        upscale(out, K).save(path)
         print(path)
 
 

@@ -78,3 +78,11 @@ Mevcut 2D kod, objeler, ses ve videolar bu modülden etkilenmez. Yeni bağımlı
 **raster.py değişikliği:** `draw_triangle` artık iki renk ve bir pay alabiliyor (`color2`, `t`). Bu durumda üçgen iki renk arasında dither'la dolar. Çizim öncesi ortak hazırlık (kamera uzayı, arka yüz ve near kuralı) `prepare_mesh` adında ayrı bir fonksiyona taşındı. Böylece `draw_mesh` (düz renk) ve `draw_shaded_mesh` (ışıklı) aynı kuralları kullanıyor.
 
 **Bilinen durumlar (sonra denenecek):** Işık iki basamağın arasına düşünce düz yüzün tamamı düzgün bir dither desenine dönüşüyor ve 4x büyütmede örgü dokusu gibi görünüyor. Dither'sız "en yakın basamak" seçeneği denenecek. `wrap=1` yüzünden görünen yüzler rampanın üst yarısında kalıyor; `blood` küpünde üst ve ön yüz bu yüzden birbirine yakın. Kontrol görselleri: `03_ramps.png` (her rampanın renkleri, 0→1 şeridi ve ışıklı küp) ve `03_blood_before_after.png` (onay için tek seferlik üretildi, repo'da üreten kodu yok). Bu aşama 4 test ekledi; toplam 27 test var.
+
+### Aşama 4 eki: düz yüz (`face_dither`, 2026-12-07)
+
+**`draw_shaded_mesh(..., face_dither=False)`** artık varsayılan olarak her yüzü tek düz renkle boyar. `ramp_nearest` ışık değerini rampanın en yakın basamağına yuvarlar; örneğin 5 basamakta 0,6 değeri 2,4'e düşer ve 2. basamak seçilir. Eski davranış `face_dither=True` ile hâlâ kullanılabilir. Seçenek sadece düz (flat) yüzleri etkiler; `dither_gradient`, `dither_circle` ve ileride yazılacak yumuşak gölgelendirme bundan etkilenmez.
+
+**Neden:** İki basamağın arasına düşen bir yüzün tamamı düzgün bir dither desenine dönüşüyordu ve 4x büyütmede örgü dokusu gibi görünüyordu. Düz modda küpün üç yüzü üç net tona ayrılıyor (`07_face_dither_compare.png`).
+
+**Bedeli:** Obje dönerken yüzün ışık değeri bir basamak sınırını geçtiği anda renk tek karede atlıyor. Küp y ekseninde dönerken bu her 90°'de bir oluyor (74,25°, 164,25°, ...): sağ yüz kameraya dönerken main_dk'den main'e geçiyor. `08_face_dither_rotation.png` bu açıları zaman çizgisinde amber çentikle gösterir. Uyarı: küp 90°'de kendisiyle aynı göründüğü için 45° aralıklı 8 kare sadece 2 farklı görüntü verir; atlama açıları ayrıca 0,25° adımla hesaplanır. Yavaş dönüşte bu atlama görünebilir; videoda denenince karar verilecek.

@@ -4,8 +4,9 @@ Akış, her üçgen için:
 1) normal: yüzün dışa bakan oku (1 uzunlukta), dünya uzayında
 2) ışık: d = dot(normal, to_light) → -1 (ışığa sırtı dönük) .. 1 (ışığa tam bakıyor)
    value = (d + wrap) / (1 + wrap), 0-1 arasına kırpılır
-3) rampa: value rampadaki iki komşu rengin arasına düşer; aradaki pay t
-4) dither: piksel üstteki renk olur eğer t > BAYER4[y % 4, x % 4] (dither_gradient kuralı)
+3) rampa: varsayılan olarak value rampanın EN YAKIN basamağına yuvarlanır, yüz tek renk olur
+4) face_dither=True ise: value iki komşu rengin arasına düşer (pay t) ve piksel üstteki renk
+   olur eğer t > BAYER4[y % 4, x % 4] (dither_gradient kuralı)
 Sonuç: her piksel rampadaki rollerden biri, palet dışı renk üretilemez.
 
     draw_shaded_mesh(rt, p, make_cube(2), rotate_y(0.6), cam, RAMPS["blood"])
@@ -49,13 +50,26 @@ def ramp_pick(value, ramp):
     return ramp[lo], ramp[lo + 1], s - lo
 
 
+def ramp_nearest(value, ramp):
+    """0-1 değeri rampanın EN YAKIN basamağına yuvarlar (dither yok).
+    5 basamakta 0.6 → 2.4 → 2. basamak; 0.65 → 2.6 → 3. basamak. floor(s + 0.5): yarım hep yukarı."""
+    s = float(value) * (len(ramp) - 1)
+    return ramp[min(int(np.floor(s + 0.5)), len(ramp) - 1)]
+
+
 def draw_shaded_mesh(rt, p, mesh, model, camera, ramp, to_light=DEFAULT_LIGHT, wrap=1.0,
-                     object_id=0, cull=True):
-    """Mesh'i ışıklı çizer: her üçgen ışık değerine göre rampanın iki rengi arasında dither'lanır."""
+                     object_id=0, cull=True, face_dither=False):
+    """Mesh'i ışıklı, yüz başına tek ışık değeriyle (flat) çizer.
+    face_dither=False (varsayılan, 2026-12-07 kararı): yüz en yakın tek rampa rengiyle düz boyanır.
+    face_dither=True: yüz rampanın iki komşu rengi arasında Bayer dither'lanır (4x'te örgü dokusu).
+    Bu seçenek sadece flat yüzleri etkiler; dither_gradient / dither_circle gibi geçişler değişmez."""
     world = transform_points(model, mesh.vertices)
     values = light_values(face_normals(world, mesh.faces), to_light, wrap)
     xy, z, idx = prepare_mesh(mesh, model, camera, cull)
     for i in idx:
         f = mesh.faces[i]
-        lo, hi, t = ramp_pick(values[i], ramp)
-        draw_triangle(rt, xy[f], z[f], p[lo], object_id, camera.ortho, color2=p[hi], t=t)
+        if face_dither:
+            lo, hi, t = ramp_pick(values[i], ramp)
+            draw_triangle(rt, xy[f], z[f], p[lo], object_id, camera.ortho, color2=p[hi], t=t)
+        else:
+            draw_triangle(rt, xy[f], z[f], p[ramp_nearest(values[i], ramp)], object_id, camera.ortho)
