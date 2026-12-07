@@ -21,6 +21,7 @@ import hashlib
 import numpy as np
 from PIL import Image
 
+from engine.pixelkit import BAYER4
 from .math3d import compose, transform_points
 
 W, H = 270, 480
@@ -76,9 +77,11 @@ def _is_top_left(ax, ay, bx, by):
     return (dy == 0 and dx > 0) or dy < 0
 
 
-def draw_triangle(rt, xy, z, color, object_id=0, ortho=False):
+def draw_triangle(rt, xy, z, color, object_id=0, ortho=False, color2=None, t=0.0):
     """Ekrandaki üçgeni (xy: 3x2 tamsayı piksel, z: 3 kamera derinliği) tampona boyar.
-    ortho=False iken derinlik 1/z üzerinden karıştırılır (perspektifte doğru olan bu)."""
+    ortho=False iken derinlik 1/z üzerinden karıştırılır (perspektifte doğru olan bu).
+    color2 verilirse üçgen color ile color2 arasında Bayer 4x4 dither'la dolar:
+    piksel color2 olur eğer t > BAYER4[y % 4, x % 4] (pixelkit.dither_gradient ile aynı kural)."""
     (ax, ay), (bx, by), (cx, cy) = np.asarray(xy, dtype=float)
     za, zb, zc = (float(v) for v in z)
     area = _edge(ax, ay, bx, by, cx, cy)
@@ -117,7 +120,13 @@ def draw_triangle(rt, xy, z, color, object_id=0, ortho=False):
     region = (slice(y0, y1 + 1), slice(x0, x1 + 1))
     win = inside & (depth < rt.depth[region])     # z-buffer: sadece daha yakınsa yaz
     rt.depth[region][win] = depth[win]
-    rt.color[region][win] = color
+    if color2 is None:
+        rt.color[region][win] = color
+    else:
+        ys, xs = np.mgrid[y0:y1 + 1, x0:x1 + 1]           # ekran koordinatı: desen ekrana sabit
+        use2 = t > BAYER4[ys % 4, xs % 4]
+        rt.color[region][win & ~use2] = color
+        rt.color[region][win & use2] = color2
     rt.object_id[region][win] = object_id
 
 
@@ -133,10 +142,9 @@ def front_facing(cam_pts, faces, ortho=False):
     return np.einsum("ij,ij->i", n, a) < 0
 
 
-def draw_mesh(rt, p, mesh, model, camera, roles="light", object_id=0, cull=True):
-    """Mesh'i dolu üçgenlerle çizer.
-    roles: tek palet rolü ("main2") ya da her üçgene bir rol listesi
-           (yüz başına renk için mesh.roles_per_polygon([...]))."""
+def prepare_mesh(mesh, model, camera, cull=True):
+    """Çizimden önceki ortak hazırlık: kamera uzayı, ekran pikselleri, derinlik ve
+    çizilecek üçgenlerin numaraları (arka yüz ve near kuralı uygulanmış)."""
     cam_pts = transform_points(compose(camera.view(), model), mesh.vertices)
     xy, _ = camera.project(cam_pts)
     z = cam_pts[:, 2]
@@ -145,7 +153,15 @@ def draw_mesh(rt, p, mesh, model, camera, roles="light", object_id=0, cull=True)
     if cull:
         keep &= front_facing(cam_pts, faces, camera.ortho)
     keep &= (z[faces] > camera.near).all(axis=1)          # near kuralı: tek köşe bile arkadaysa atla
-    per_face = [roles] * len(faces) if isinstance(roles, str) else list(roles)
-    for i in np.flatnonzero(keep):
-        f = faces[i]
+    return xy, z, np.flatnonzero(keep)
+
+
+def draw_mesh(rt, p, mesh, model, camera, roles="light", object_id=0, cull=True):
+    """Mesh'i dolu, düz renkli üçgenlerle çizer (ışık yok; ışıklı çizim: shading.py).
+    roles: tek palet rolü ("main2") ya da her üçgene bir rol listesi
+           (yüz başına renk için mesh.roles_per_polygon([...]))."""
+    xy, z, idx = prepare_mesh(mesh, model, camera, cull)
+    per_face = [roles] * len(mesh.faces) if isinstance(roles, str) else list(roles)
+    for i in idx:
+        f = mesh.faces[i]
         draw_triangle(rt, xy[f], z[f], p[per_face[i]], object_id, camera.ortho)

@@ -19,6 +19,7 @@ from engine.render3d.mesh import (  # noqa: E402
     Mesh, make_cube, make_pyramid, make_plane, load_obj, draw_wireframe,
 )
 from engine.render3d.raster import RenderTarget, draw_triangle, draw_mesh  # noqa: E402
+from engine.render3d.shading import RAMPS, draw_shaded_mesh, ramp_pick, light_values  # noqa: E402
 
 CENTER = (135, 240)
 DATA = Path(__file__).resolve().parent / "data"
@@ -221,6 +222,53 @@ def test_solid_only_palette_colors_and_three_faces():
     # küpün aynı anda en fazla 3 yüzü görünür
     faces_seen = {tuple(c) for c in rt.color[rt.filled]}
     assert len(faces_seen) == 3
+
+
+
+# ---------------------------------------------------------------- aşama 4: gölgelendirme
+def _lit_triangle(ramp, to_light):
+    """Kameraya (−z) bakan tek üçgen, verilen ışıkla."""
+    p = pal("blood_coal")
+    rt = RenderTarget()
+    tri = Mesh([[-1, -1, 5], [0, 1, 5], [1, -1, 5]], [[0, 1, 2]])   # dışa bakan ok −z
+    draw_shaded_mesh(rt, p, tri, np.eye(3), Camera(**CAM0), ramp, to_light=to_light)
+    return rt, p
+
+
+def test_light_facing_face_is_brightest_back_is_darkest():
+    for ramp in RAMPS.values():
+        rt, p = _lit_triangle(ramp, (0, 0, -1))      # ışık tam karşıdan
+        assert rt.filled.sum() > 0
+        assert (rt.color[rt.filled] == p[ramp[-1]]).all()
+        rt, p = _lit_triangle(ramp, (0, 0, 1))       # ışık tam arkadan
+        assert (rt.color[rt.filled] == p[ramp[0]]).all()
+
+
+def test_ramp_pick_ends_and_middle():
+    r = ["a", "b", "c", "d", "e"]
+    assert ramp_pick(0.0, r) == ("a", "b", 0.0)
+    assert ramp_pick(1.0, r) == ("d", "e", 1.0)
+    lo, hi, t = ramp_pick(0.6, r)                     # 0.6 * 4 = 2.4 → c ile d arası, pay 0.4
+    assert (lo, hi) == ("c", "d") and abs(t - 0.4) < 1e-9
+
+
+def test_light_values_range():
+    n = np.array([[0, 0, -1], [0, 0, 1], [1, 0, 0]], dtype=float)
+    v = light_values(n, (0, 0, -1), wrap=1.0)
+    assert np.allclose(v, [1.0, 0.0, 0.5])
+    v0 = light_values(n, (0, 0, -1), wrap=0.0)       # klasik Lambert: yan yüz de 0
+    assert np.allclose(v0, [1.0, 0.0, 0.0])
+
+
+def test_shaded_only_palette_colors():
+    p = pal("blood_coal")
+    cam = Camera(eye=(0, 0, -6), focal=140, center=(128, 190))
+    for ramp in RAMPS.values():
+        rt = RenderTarget()
+        draw_shaded_mesh(rt, p, make_cube(2), compose(rotate_x(-0.5), rotate_y(0.7)), cam, ramp)
+        img = rt.composite(Image.new("RGB", (270, 480), p["bg1"]))
+        used = {tuple(c) for c in np.array(img).reshape(-1, 3)}
+        assert used <= {p[r] for r in ramp} | {p["bg1"]}
 
 
 # ---------------------------------------------------------------- düz çalıştırma

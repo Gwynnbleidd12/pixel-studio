@@ -44,7 +44,7 @@ Mevcut 2D kod, objeler, ses ve videolar bu modülden etkilenmez. Yeni bağımlı
 
 **`engine/render3d/raster.py`** üçgenleri dolu olarak boyar. Yöntem barycentric (kenar fonksiyonu): üçgenin ekrandaki kutusunda her pikselin ortasına "üç kenarın da iç tarafında mısın?" diye sorulur, cevap evetse piksel boyanır. Bunu scanline'a tercih ettik çünkü tek bir kural var: satırları sıralamak, üçgeni ikiye bölmek ya da kenar adımlamak gerekmiyor. Ayrıca numpy kutudaki bütün pikselleri tek seferde hesaplayabiliyor. Aynı hesap üç ağırlık da verir (piksel hangi köşeye ne kadar yakın; toplamları 1) ve derinlik bu ağırlıklarla bulunur.
 
-**`RenderTarget`** üç tampon tutar. `color` pikselin palet rengidir. `depth` kameraya uzaklıktır; `inf` "boş" demektir. `object_id` pikseli hangi objenin boyadığını tutar (-1 boş); aşama 5'te kontur çizerken kullanılacak. `composite(img)` sadece boyanmış pikselleri arka planın üstüne koyar. `digest()` üç tamponun özetini verir; aynı girdi her zaman aynı özeti verir.
+**`RenderTarget`** üç tampon tutar. `color` pikselin palet rengidir. `depth` kameraya uzaklıktır; `inf` "boş" demektir. `object_id` pikseli hangi objenin boyadığını tutar (-1 boş); ileride kontur çizerken kullanılacak. `composite(img)` sadece boyanmış pikselleri arka planın üstüne koyar. `digest()` üç tamponun özetini verir; aynı girdi her zaman aynı özeti verir.
 
 **z-buffer:** Her piksel o ana kadarki en yakın derinliği hatırlar. Yeni bir üçgen o pikselde daha yakın değilse yazamaz. Bu yüzden üçgenlerin hangi sırayla çizildiği sonucu değiştirmez. Perspektifte derinlik `1/z` üzerinden karıştırılır, çünkü ekranda düz bir çizgi boyunca `z` değil `1/z` düzgün değişir. Ortografikte `z`'nin kendisi karıştırılır.
 
@@ -55,3 +55,26 @@ Mevcut 2D kod, objeler, ses ve videolar bu modülden etkilenmez. Yeni bağımlı
 **Bilinen sınırlama (near):** Köşelerinden biri bile `near`'dan yakında ya da kameranın arkasında olan üçgen tamamen atlanır. Gerçek kırpma (üçgeni near düzleminde kesip görünen parçasını çizmek) henüz yok. Sonuç: kamera bir objeye çok yaklaşırsa ya da içinden geçerse, objenin yakındaki üçgenleri bir anda kaybolur. Zemin gibi kameranın altından arkasına uzanan büyük yüzeyler bu yüzden küçük parçalara bölünmeli.
 
 **`Mesh.roles_per_polygon`** (mesh.py) her orijinal yüze bir palet rolü verir. Küpün 6 yüzü için 6 rol verilir, fonksiyon bunu 12 üçgene dağıtır. Kontrol görseli `02_solid_cube.png`, 01'deki küpün aynısıdır, yüzleri farklı düz renklerle boyanmış. Bu aşama 6 test ekledi; toplam 23 test var. Bu küp yaklaşık 2 ms'de çiziliyor.
+
+---
+
+## Aşama 4: Gölgelendirme (`shading.py`)
+
+**`engine/render3d/shading.py`** her yüze ışığa ne kadar baktığına göre renk verir (flat shading: bir yüz, tek ışık değeri). Yüzün dışa bakan oku ile ışığa giden yön karşılaştırılır (`dot`). Ok tam ışığa bakıyorsa 1, tam ters bakıyorsa -1 çıkar. `light_values` bunu 0-1 arasına çevirir. `wrap=1` (yarım Lambert) seçiliyken ışığa sırtı dönük yüzler de kademeli koyulaşır. `wrap=0` (klasik Lambert) seçilirse ışığı görmeyen bütün yüzler aynı koyulukta kalır.
+
+**Rampa:** 0-1 arasındaki ışık değeri, koyudan parlağa sıralı palet rollerinden oluşan bir listeye (rampaya) çevrilir. `ramp_pick` değerin rampada hangi iki komşu rengin arasına düştüğünü ve aradaki payı (`t`) bulur. Örneğin 5 basamaklı rampada 0,6 değeri 2,4'e düşer, yani 3. ve 4. rengin arasıdır ve pay 0,4'tür. Uçlar saftır: 0 en koyu renk, 1 en parlak renk olur, dither karışmaz.
+
+**Dither:** İki renk arasındaki pay Bayer 4x4 deseniyle dağıtılır. Piksel üstteki renge boyanır eğer `t > BAYER4[y % 4, x % 4]`; bu, `dither_gradient` ile aynı kuraldır. `BAYER4` motordan (`engine.pixelkit`) import edilir, kopyalanmaz. Desen ekrana sabittir, objeye değil: obje dönerken desen yerinde durur, yüzeyde kaymaz. Her piksel rampadaki rollerden biri olduğu için palet dışı renk üretilemez.
+
+**Onaylı rampalar (2026-12-07):**
+| Rampa | Basamaklar | Kullanım |
+|---|---|---|
+| `blood` | bg0 → main_dk → main → main2 | bordo obje: pelerin, tabut |
+| `stone` | bg0 → bg2 → mid → brown → light | şato, taş, ahşap |
+| `chrome` (geçici) | bg0 → night → moon → light → glow | Y2K küp, krom |
+
+`blood` önce glow'la bitiyordu; main2'den glow'a geçiş dither'la pembe bir gürültü yaptığı için glow çıkarıldı. `chrome` henüz kesin değil: light ve glow sıcak renkler, palette soğuk bir beyaz yok. Karar ayrıca verilecek. `stone` aslında kahve ve ahşap tonunda, çünkü palette gri yok.
+
+**raster.py değişikliği:** `draw_triangle` artık iki renk ve bir pay alabiliyor (`color2`, `t`). Bu durumda üçgen iki renk arasında dither'la dolar. Çizim öncesi ortak hazırlık (kamera uzayı, arka yüz ve near kuralı) `prepare_mesh` adında ayrı bir fonksiyona taşındı. Böylece `draw_mesh` (düz renk) ve `draw_shaded_mesh` (ışıklı) aynı kuralları kullanıyor.
+
+**Bilinen durumlar (sonra denenecek):** Işık iki basamağın arasına düşünce düz yüzün tamamı düzgün bir dither desenine dönüşüyor ve 4x büyütmede örgü dokusu gibi görünüyor. Dither'sız "en yakın basamak" seçeneği denenecek. `wrap=1` yüzünden görünen yüzler rampanın üst yarısında kalıyor; `blood` küpünde üst ve ön yüz bu yüzden birbirine yakın. Kontrol görselleri: `03_ramps.png` (her rampanın renkleri, 0→1 şeridi ve ışıklı küp) ve `03_blood_before_after.png` (onay için tek seferlik üretildi, repo'da üreten kodu yok). Bu aşama 4 test ekledi; toplam 27 test var.
