@@ -3,6 +3,7 @@
     python tests/test_render3d.py
 """
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,9 @@ from engine.render3d.mesh import (  # noqa: E402
     Mesh, make_cube, make_pyramid, make_plane, load_obj, draw_wireframe,
 )
 from engine.render3d.raster import RenderTarget, draw_triangle, draw_mesh  # noqa: E402
+from engine.render3d.scene3d import Scene3D  # noqa: E402
+from engine.render3d.mesh import make_sphere  # noqa: E402
+from engine.pixelkit import dither_gradient  # noqa: E402
 from engine.render3d.shading import (  # noqa: E402
     RAMPS, draw_shaded_mesh, ramp_pick, ramp_nearest, light_values,
 )
@@ -402,6 +406,115 @@ def test_isometric_is_2_to_1():
     xy, _ = cam.project(pts)
     dx, dy = xy[1] - xy[0]
     assert abs(abs(dx) - 2 * abs(dy)) <= 1                     # yerdeki x kenarı: 2 yana, 1 aşağı
+
+
+
+# ---------------------------------------------------------------- aşama 6: Scene3D
+def _iso_scene(ground_flag=True, ground_last=True):
+    """Zemin + küp. ground_last: zemin sonra eklenir (bayrak olmasa id'si büyük olurdu)."""
+    scene = Scene3D(Camera.isometric(scale=18, center=(118, 120), snap=True))
+    add_ground = lambda: scene.add("ground", make_plane(6, 6), ramp="stone", is_ground=ground_flag)
+    if not ground_last:
+        add_ground()
+    scene.add("cube", make_cube(2), translate([0, 1, 0]), ramp="blood")
+    if ground_last:
+        add_ground()
+    return scene
+
+
+def _busy_canvas(p):
+    """Her pikseli farklı olabilen 2D arka plan: dither + desen (dokunulmadığını yakalamak için)."""
+    img = Image.new("RGB", (270, 480), p["night"])
+    dither_gradient(img, (0, 0, 270, 480), p["night"], p["bg2"])
+    arr = np.array(img)
+    arr[::7, ::5] = p["moon"]
+    return Image.fromarray(arr, "RGB")
+
+
+def test_scene_leaves_undrawn_pixels_untouched():
+    p = pal("blood_coal")
+    img = _busy_canvas(p)
+    before = np.array(img)
+    box = (17, 100, 254, 340)
+    rt = _iso_scene().render(img, box, p)
+    after = np.array(img)
+    drawn = np.zeros(before.shape[:2], dtype=bool)
+    drawn[box[1]:box[3], box[0]:box[2]] = rt.filled
+    assert drawn.sum() > 1000
+    assert (after[~drawn] == before[~drawn]).all()            # 3D'nin çizmediği her piksel aynı
+
+
+def test_scene_ground_gets_smallest_id():
+    scene = _iso_scene(ground_last=True)
+    assert scene.object_ids() == {"ground": 1, "cube": 2}
+
+
+def _contact_pixels(rt, ids):
+    """Küp ile zeminin yan yana geldiği piksel çiftleri: (küp tarafı maskesi, zemin tarafı maskesi)."""
+    oid = rt.object_id
+    cube_side, ground_side = np.zeros_like(rt.filled), np.zeros_like(rt.filled)
+    c, g = ids["cube"], ids["ground"]
+    for a, b in ((np.s_[:, :-1], np.s_[:, 1:]), (np.s_[:-1, :], np.s_[1:, :])):
+        ab = (oid[a] == c) & (oid[b] == g)
+        ba = (oid[a] == g) & (oid[b] == c)
+        cube_side[a] |= ab; ground_side[b] |= ab
+        cube_side[b] |= ba; ground_side[a] |= ba
+    return cube_side, ground_side
+
+
+def test_contact_line_stays_on_object_with_ground_flag():
+    p = pal("blood_coal")
+    scene = _iso_scene(ground_flag=True, ground_last=True)
+    rt = scene.render(Image.new("RGB", (270, 480), p["night"]), (17, 100, 254, 340), p)
+    cube_side, ground_side = _contact_pixels(rt, scene.object_ids())
+    assert cube_side.sum() > 20
+    assert (rt.color[cube_side] == p["bg0"]).all()           # temas çizgisi tamamen küpte
+
+    # bayrak olmadan (zemin sonra eklendi → id'si büyük) çizgi zemine kayar
+    scene2 = _iso_scene(ground_flag=False, ground_last=True)
+    rt2 = scene2.render(Image.new("RGB", (270, 480), p["night"]), (17, 100, 254, 340), p)
+    cube2, _ = _contact_pixels(rt2, scene2.object_ids())
+    assert not (rt2.color[cube2] == p["bg0"]).all(axis=1).all()
+
+
+def test_outline_color_and_per_object_switch():
+    p = pal("blood_coal")
+    box = (17, 100, 254, 340)
+    a = _iso_scene().render(Image.new("RGB", (270, 480), p["night"]), box, p)   # varsayılan bg0
+    scene = _iso_scene()
+    scene.outline_color = "moon"                              # rampalarda olmayan renk: karışmaz
+    b = scene.render(Image.new("RGB", (270, 480), p["night"]), box, p)
+    diff = (a.color != b.color).any(axis=2)
+    assert diff.sum() > 50
+    assert (a.color[diff] == p["bg0"]).all() and (b.color[diff] == p["moon"]).all()
+    scene.objects[0].outline = False                          # objects[0] = küp: konturu kapalı
+    c = scene.render(Image.new("RGB", (270, 480), p["night"]), box, p)
+    cube = c.object_id == scene.object_ids()["cube"]
+    assert not (c.color[cube] == p["moon"]).all(axis=1).any()
+    assert (c.color[c.object_id == 1] == p["moon"]).all(axis=1).any()   # zeminin konturu duruyor
+
+
+def test_sphere_counts_and_outward():
+    s = make_sphere(1, 16, 16)
+    assert (len(s.vertices), len(s.faces)) == (242, 480)
+    assert _faces_point_outward(s)
+
+
+def test_render_time_report():
+    """Kare başına süre (ms) ölçülür ve yazdırılır; sınır cömert, amaç rapor."""
+    p = pal("blood_coal")
+    report = {}
+    for name, mesh in (("küp (12 üçgen)", make_cube(2)), ("küre (480 üçgen)", make_sphere(1.4, 16, 16))):
+        scene = Scene3D(Camera(eye=(0, 0, -6), focal=140, center=(118, 120)))
+        scene.add("obj", mesh, ramp="blood")
+        img = Image.new("RGB", (270, 480), p["night"])
+        n = 20
+        t0 = time.perf_counter()
+        for k in range(n):
+            scene.render(img, (17, 100, 254, 340), p, transforms={"obj": rotate_y(0.1 * k)})
+        report[name] = (time.perf_counter() - t0) / n * 1000
+    print("    render süresi/kare: " + ", ".join(f"{k} {v:.1f} ms" for k, v in report.items()))
+    assert all(v < 2000 for v in report.values())
 
 
 # ---------------------------------------------------------------- düz çalıştırma

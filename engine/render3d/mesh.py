@@ -94,6 +94,32 @@ def make_plane(w=1.0, d=1.0):
     return Mesh.from_polygons(v, [(0, 3, 2, 1)])
 
 
+def make_sphere(radius=1.0, rings=16, segments=16):
+    """UV küre (dünya küresi gibi): rings enlem bandı, segments boylam dilimi.
+    Kutuplarda üçgen, aradaki bantlarda dörtgen. 16x16: 242 köşe, 480 üçgen.
+    Flat shading'de yüzler tek tek görünür; ay ya da top için rings/segments küçük tutulabilir."""
+    v = [(0.0, radius, 0.0)]                                   # 0: kuzey kutbu
+    for i in range(1, rings):
+        theta = np.pi * i / rings                              # yukarıdan açı
+        y, rr = radius * np.cos(theta), radius * np.sin(theta)
+        for j in range(segments):
+            phi = 2 * np.pi * j / segments
+            v.append((rr * np.cos(phi), y, rr * np.sin(phi)))
+    v.append((0.0, -radius, 0.0))                              # son: güney kutbu
+    bottom = len(v) - 1
+
+    def ring(i, j):                                            # i. bandın j. köşesi (1 ≤ i < rings)
+        return 1 + (i - 1) * segments + j % segments
+
+    polys = []
+    for j in range(segments):
+        polys.append((0, ring(1, j + 1), ring(1, j)))                        # kuzey kapağı
+        for i in range(1, rings - 1):
+            polys.append((ring(i, j), ring(i, j + 1), ring(i + 1, j + 1), ring(i + 1, j)))
+        polys.append((ring(rings - 1, j), ring(rings - 1, j + 1), bottom))   # güney kapağı
+    return Mesh.from_polygons(v, polys)
+
+
 # ---------------------------------------------------------------- .obj okuma
 def load_obj(path, flip_z=True):
     """Basit .obj okur: sadece 'v' ve 'f' satırları, gerisi atlanır.

@@ -6,6 +6,73 @@ Mevcut 2D kod, objeler, ses ve videolar bu modülden etkilenmez. Yeni bağımlı
 
 **Koordinat kuralı (bütün aşamalar):** x sağa, y yukarı, z ileri (kameranın baktığı yön). Kameranın önündeki noktanın z'si pozitiftir. Ekranda (0,0) sol üst köşedir ve y aşağı doğru artar.
 
+
+## Dosyalar
+
+| Dosya | Ne yapar |
+|---|---|
+| `math3d.py` | Döndürme, kaydırma, `look_at`, perspektif ve ortografik projeksiyon. Ekran koordinatı tamsayı, y aşağı. |
+| `camera.py` | `Camera`: eye, target, mode, focal / scale, `isometric()` (2:1), `move()`, pixel snapping (çapa). |
+| `mesh.py` | `Mesh` (köşe, üçgen, kenar); küp, piramit, düzlem, küre; `.obj` okuma; tel kafes. Yüzler hep dışa bakar. |
+| `raster.py` | Dolu üçgen (barycentric), z-buffer, arka yüz eleme, near kuralı, `RenderTarget` (color / depth / object_id). |
+| `shading.py` | Yüz başına ışık → palet rampası; varsayılan en yakın basamak (düz), istenirse Bayer dither. |
+| `outline.py` | Obje kenarına 1 px kontur; değen objelerde çizgi büyük id'ye. |
+| `scene3d.py` | `Scene3D`: objeler + ışık + kamera; mevcut Pillow tuvaline şeffaf çizim; id'leri kendisi verir. |
+
+## Kısa kullanım
+
+```python
+from engine.render3d.camera import Camera
+from engine.render3d.math3d import compose, translate, rotate_y
+from engine.render3d.mesh import make_cube, make_plane
+from engine.render3d.scene3d import Scene3D
+
+scene = Scene3D(Camera.isometric(scale=18, center=(118, 120), snap=True))
+scene.add("ground", make_plane(6, 6), ramp="stone", is_ground=True)
+scene.add("cube", make_cube(2), translate([0, 1, 0]), ramp="blood")
+
+def frame(f):                                              # f: kare numarası
+    img = background(f)                                    # 2D gök, dither, şato...
+    # zaman video kodunda, Scene3D'de değil. ipx=False: açı piksele yuvarlanmasın!
+    angle = tween(f, 0, 120, 0.0, 6.283, ease="linear", ipx=False)
+    scene.render(img, box=(17, 100, 254, 340), p=p,
+                 transforms={"cube": compose(translate([0, 1, 0]), rotate_y(angle))})
+    draw_mascot(img, p, x, y, "talk")                      # 2D önde
+    return img
+```
+
+`render` sadece 3D'nin boyadığı piksellere yazar; geri kalan her piksel olduğu gibi kalır. Kameranın `center`'ı kutunun içindeki koordinattır. Yazı ve HUD güvenli kutuda (x 17-240, y 68-312) kalır; 3D sahne arka plan olduğu için kutunun dışına taşabilir.
+
+## Kullanım önerileri
+
+- **Hareketli kamera → ortografik / izometrik.** Snapping ortografikte kesindir: her kare bir öncekinin tam piksel kaydırmasıdır, kenarlar titremez.
+- **Perspektifte kamerayı sabit tut, objeyi döndür.** Perspektifte snapping sadece çapa derinliğinde kesin; kamera kayarsa yakın ve uzak kenarlar farklı hızda kayıp biraz titrer.
+- **Zemini `is_ground=True` ile ekle.** Değen objelerde kontur zeminin değil üstteki objenin kenarında kalır.
+- **Kare süresi (bu laptop, 270x480):** tek küp ~3 ms, 480 üçgenlik küre ~18 ms. 1500 karelik bir videoda küre sahnesi ~30 sn ekler.
+
+## Sözlük
+
+- **Projeksiyon:** 3D noktayı ekrandaki piksele çevirmek. Perspektifte `x * focal / z`: uzak olan küçük görünür.
+- **Ortografik:** Mesafenin boyutu değiştirmediği projeksiyon. İzometrik ve 2.5D sahneler bununla çizilir.
+- **Normal:** Yüzün dışa bakan oku. Işık ve arka yüz eleme bu oka bakar.
+- **z-buffer:** Her pikselin o ana kadar gördüğü en yakın derinlik. Daha uzaktaki üçgen o pikselin üstüne yazamaz; çizim sırası önemsiz olur.
+- **Rampa:** Koyudan parlağa sıralı palet rolleri. Işık değeri (0-1) rampada bir basamağa düşer.
+- **Outline (kontur):** Obje kenarına ve objeler arasına basılan 1 piksellik çizgi.
+- **Pixel snapping:** Kamera kayarken sahneyi tam piksel adımlarla kaydırmak. Böylece kenarların merdiveni karede kaynamaz.
+
+## Bilinen sınırlamalar
+
+- **Near kırpma yok:** Köşelerinden biri kameranın arkasında olan üçgen tamamen atlanır. Kamera bir objeye çok yaklaşırsa ya da içinden geçerse parçalar bir anda kaybolur. Büyük zeminleri küçük parçalara böl.
+- **Perspektif snapping kısmi:** Sadece çapa derinliğindeki noktalar tam oturur (paralaks).
+- **Flat shading'de basamak atlaması:** Dönen bir objede yüzün rengi basamak sınırını geçtiği karede tek seferde değişir (küp y ekseninde dönerken her 90°'de bir). Videoda denenecek.
+- **`chrome` rampası geçici:** light ve glow sıcak; palette soğuk beyaz yok.
+- **Kontur `bg1` arka planda zayıf:** `bg0` ile `bg1` çok yakın renkler. `outline_color` ile değiştirilebilir (`09_outline_color.png`).
+- **Doku (texture), gölge düşürme, yumuşak (smooth) gölgelendirme yok.**
+
+---
+
+# Geliştirme günlüğü (aşama aşama)
+
 ---
 
 ## Aşama 1: Matematik (`math3d.py`)
@@ -97,6 +164,21 @@ Mevcut 2D kod, objeler, ses ve videolar bu modülden etkilenmez. Yeni bağımlı
 
 **`engine/render3d/camera.py`**: `Camera` sınıfı `math3d.py`'den buraya taşındı. Ayarları `eye`, `target`, `mode` (`"perspective"` ya da `"orthographic"`), `focal` / `scale` ve `center`. `Camera.isometric()` pixel art izometrisi kurar: ortografik, 45° yandan ve 30° yukarıdan bakar. 30°'de yerdeki kenarlar ekranda 2 piksel yana 1 piksel aşağı gider (2:1), merdiven düzenli çıkar. Matematiksel izometri 35,26°'dir; orada eğim düzensiz olur. `move(delta)` kamerayı bakış yönünü değiştirmeden kaydırır.
 
-**Pixel snapping (`snap=True`):** Kamera yarım piksel kayınca her köşe kendi başına yuvarlanır: kimi bir sonraki piksele atlar, kimi atlamaz, kenarların merdiveni karede kaynar. Çözüm şu: dünyada sabit bir çapa noktası (`snap_anchor`, varsayılan dünya merkezi) seçilir. Bu noktanın ekrandaki konumunun kesirli kısmı bütün noktalardan çıkarılır; böylece çapa her karede tam piksele oturur ve sahne onunla birlikte tam piksel adımlarla kayar. Ortografikte bu kesindir: her kare bir öncekinin birebir kaydırılmış halidir. Perspektifte sadece çapa derinliğindeki noktalar kesin oturur; yakın ve uzak noktalar farklı hızda kaydığı için (paralaks) onlarda biraz titreme kalabilir. Bu bilinen bir sınırlamadır.
+**Pixel snapping (`snap=True`):** Kamera yarım piksel kayınca her köşe kendi başına yuvarlanır: kimi bir sonraki piksele atlar, kimi atlamaz, kenarların merdiveni karede kaynar. Çözüm şu: dünyada sabit bir çapa noktası (`snap_anchor`, varsayılan dünya merkezi) seçilir. Bu noktanın ekrandaki konumunun kesirli kısmı bütün noktalardan çıkarılır; böylece çapa her karede tam piksele oturur ve sahne onunla birlikte tam piksel adımlarla kayar. Ortografikte bu kesindir: her kare bir öncekinin birebir kaydırılmış halidir. Perspektifte sadece çapa derinliğindeki noktalar kesin oturur; yakın ve uzak noktalar farklı hızda kaydığı için (paralaks) onlarda biraz titreme kalabilir. Bu bilinen bir sınırlamadır. Örnek (testten): ortografik kamera her karede 0,3 piksel kaydırılınca sahne sırasıyla 0, 0, 1, 1, 1, 2, 2, 2, 2, 3 piksel kayar. Bu dizi `floor(0,3·k + 0,5)` yuvarlamasının birebir sonucudur. (Aşama 5 özetinde ilk önce 0, 0, 0, 1, 1, 1, 1, 2, 2, 3 yazılmıştı; o dizi testten alınmamıştı ve yanlıştı. Çapa ilk karede zaten tam piksele oturduğu için ek bir kesirli kayma da yoktur.)
 
 **Diğer değişiklikler:** `project_perspective` ve `project_orthographic` artık `round_px=False` ile yuvarlanmamış (float) konum da verebiliyor; snapping bunu kullanıyor. Kontrol görselleri: `04_outline_cube.png` (kontur kapalı ve açık; küp ve arkasında piramit) ve `05_iso_scene.png` (izometrik kamera, zemin ve 3 küp, kontur ve snapping açık). Not: `bg1` arka planda `bg0` kontur çok belirgin değil, çünkü iki renk birbirine yakın. Bu aşama 6 test ekledi; toplam 36 test var.
+
+
+---
+
+## Aşama 6: Sahne (`scene3d.py`) ve bitiş
+
+**`engine/render3d/scene3d.py`** objeleri, ışığı ve kamerayı bir arada tutar. Her objenin bir adı, varsayılan dönüşümü, rampası, kontur anahtarı ve `is_ground` bayrağı vardır. `render(img, box, p, camera=None, transforms=None)` sahneyi mevcut Pillow tuvalinin `box` bölgesine çizer. Arka plan şeffaftır: sadece 3D'nin boyadığı pikseller yazılır, geri kalanına dokunulmaz (test her pikseli tek tek karşılaştırır). Scene3D kendi zamanını tutmaz; açı ve kamera konumu her karede dışarıdan, video kodunun cues + easing sisteminden gelir.
+
+**object_id artık sahnenin işi:** Kullanıcı id vermez. `is_ground=True` objeler en küçük id'leri alır, diğerleri ekleme sırasıyla gelir. Zemin sona eklense bile temas çizgisi küpün kenarında kalır; test bunu ve bayrak olmadan çizginin zemine kaydığını kontrol eder.
+
+**Kontur rengi:** `apply_outline(..., outline_color="bg0")` ve `Scene3D(outline_color=...)`. Varsayılan `bg0`, davranış değişmedi. Obje başına `outline=False` o objenin pikseline çizgi basılmasını engeller. Karşılaştırma görseli `09_outline_color.png`: aynı sahne `bg1` ve `night` arka planlarda, `bg0` / `main_dk` / `mid` konturla. Seçim Burak'ın.
+
+**`make_sphere(radius, rings, segments)`** (mesh.py): UV küre. 16x16'lık küre 242 köşe ve 480 üçgendir; süre ölçümü için kullanıldı. Ölçüm (270x480, bu laptop): tek küp ~3 ms/kare, küre ~18 ms/kare.
+
+Kontrol görseli `06_composite.png`: dither'lı gece göğü (2D), arkada ışıklı küp (3D, güvenli kutudan büyük bölgeye çizildi), önde küpe binen maskot (2D) ve güvenli kutuda tek satır yazı. Bu aşama 6 test ekledi; toplam 42 test var.

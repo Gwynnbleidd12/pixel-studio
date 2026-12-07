@@ -36,11 +36,15 @@ def outline_mask(rt, depth_threshold=0.1):
     return mask
 
 
-def apply_outline(rt, p, role="bg0", depth_threshold=0.1, enabled=True):
+def apply_outline(rt, p, outline_color="bg0", depth_threshold=0.1, enabled=True, only_ids=None):
     """Konturu RenderTarget'ın renk tamponuna basar. enabled=False: hiçbir şey yapmaz.
+    outline_color: palet rolü (varsayılan bg0). only_ids: verilirse sadece bu objelerin
+    piksellerine çizgi basılır (Scene3D'de konturu kapalı objeler için).
     Döner: boyanan piksellerin maskesi."""
     if not enabled:
         return np.zeros(rt.object_id.shape, dtype=bool)
     mask = outline_mask(rt, depth_threshold)
-    rt.color[mask] = p[role]
+    if only_ids is not None:
+        mask &= np.isin(rt.object_id, list(only_ids))
+    rt.color[mask] = p[outline_color]
     return mask

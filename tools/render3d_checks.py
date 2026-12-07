@@ -11,7 +11,11 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine.pixelkit import pal, upscale, output_path, draw_text, BAYER4  # noqa: E402
+from engine.pixelkit import (  # noqa: E402
+    pal, upscale, output_path, draw_text, text_width, dither_gradient, BAYER4,
+)
+from engine.mascot import draw_mascot  # noqa: E402
+from engine.render3d.scene3d import Scene3D  # noqa: E402
 from engine.render3d.shading import (  # noqa: E402
     RAMPS, ramp_pick, ramp_nearest, draw_shaded_mesh, face_normals, light_values,
 )
@@ -177,6 +181,53 @@ def check_05_iso_scene(p):
     return rt.composite(img)
 
 
+def _small_iso_scene(scale):
+    """09 için küçük izometrik sahne: zemin + iki küp (id'leri Scene3D verir)."""
+    scene = Scene3D(Camera.isometric(scale=scale, center=(43, 50), snap=True))
+    scene.add("cube", make_cube(2), translate([-0.8, 1.0, 0.6]), ramp="blood")
+    scene.add("box", make_cube(1.4), translate([1.4, 0.7, -0.8]), ramp="stone")
+    scene.add("ground", make_plane(6, 6), ramp="stone", is_ground=True)
+    return scene
+
+
+def check_06_composite(p):
+    """2D + 3D katmanları: gece göğü + dither (2D), arkada ışıklı 3D küp (Scene3D, şeffaf),
+    önde maskot (2D), güvenli kutuda tek satır yazı. 3D küp güvenli kutunun dışına taşabilir."""
+    img = Image.new("RGB", (W, H), p["night"])
+    dither_gradient(img, (0, 0, W, H), p["night"], p["bg2"])         # 2D gök
+    px = img.load()
+    for x, y in ((30, 40), (200, 28), (250, 140), (12, 220), (236, 360), (60, 420)):
+        px[x, y] = p["moon"]                                          # birkaç yıldız
+    scene = Scene3D(Camera(eye=(0, 0, -6), focal=150, center=(135, 170)))
+    scene.add("cube", make_cube(2.2), compose(rotate_x(-0.5), rotate_y(0.7)), ramp="blood")
+    scene.render(img, (0, 20, W, 380), p)                             # kutu, güvenli alandan büyük
+    draw_mascot(img, p, 128, 214, "smirk")                            # önde 2D maskot, küpün köşesine biner
+    text = "Bu küp gerçek 3D."
+    tw = text_width(text, size=16)
+    draw_text(img, (128 - tw // 2, 84), text, p["light"], size=16, outline=p["bg0"])
+    return img
+
+
+def check_09_outline_color(p):
+    """Aynı sahne iki arka planda (bg1, night), üç kontur rengiyle (bg0, main_dk, mid).
+    Seçim Burak'ın; varsayılan bg0 değişmedi."""
+    colors, bgs = ("bg0", "main_dk", "mid"), ("bg1", "night")
+    cw, ch = 88, 100
+    img = Image.new("RGB", (W, 26 + len(bgs) * (ch + 22)), p["bg0"])
+    for c, role in enumerate(colors):
+        draw_text(img, (c * (cw + 3) + 6, 6), role, p["light"], size=16)
+    for r, bg in enumerate(bgs):
+        y = 26 + r * (ch + 22)
+        draw_text(img, (6, y + 2), bg, p["moon"], size=16)
+        for c, role in enumerate(colors):
+            cell = Image.new("RGB", (cw, ch), p[bg])
+            scene = _small_iso_scene(9)
+            scene.outline_color = role
+            scene.render(cell, (0, 0, cw, ch), p)
+            img.paste(cell, (c * (cw + 3), y + 22))
+    return img
+
+
 def main():
     p = pal("blood_coal")
     checks = {"01_wireframe_cube.png": check_01_wireframe_cube,
@@ -185,7 +236,9 @@ def main():
               "07_face_dither_compare.png": check_07_face_dither_compare,
               "04_outline_cube.png": check_04_outline_cube,
               "05_iso_scene.png": check_05_iso_scene,
-              "08_face_dither_rotation.png": check_08_face_dither_rotation}
+              "06_composite.png": check_06_composite,
+              "08_face_dither_rotation.png": check_08_face_dither_rotation,
+              "09_outline_color.png": check_09_outline_color}
     for name, fn in checks.items():
         out = fn(p)
         if isinstance(out, tuple):                 # 08 ayrıca basamak atlama açılarını döndürür
