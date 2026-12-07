@@ -137,7 +137,7 @@ def _clip_near(a, b, near):
 
 def draw_wireframe(img, p, mesh, model, camera, role="light"):
     """Mesh'in kenarlarını 1 piksel, anti-aliasing'siz çizer.
-    model: objenin dünyadaki dönüşümü (3x3 ya da 4x4), camera: math3d.Camera,
+    model: objenin dünyadaki dönüşümü (3x3 ya da 4x4), camera: camera.Camera,
     role: palet rolü (örn. "moon"); renk p[role]'den gelir, başka renk kullanılmaz."""
     color = p[role]
     cam_pts = transform_points(compose(camera.view(), model), mesh.vertices)

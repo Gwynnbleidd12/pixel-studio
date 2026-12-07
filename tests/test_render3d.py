@@ -13,8 +13,10 @@ from PIL import Image  # noqa: E402
 from engine.pixelkit import pal  # noqa: E402
 from engine.render3d.math3d import (  # noqa: E402
     normalize, rotate_x, rotate_y, rotate_z, translate, compose, transform_points,
-    look_at, project_perspective, project_orthographic, Camera,
+    look_at, project_perspective, project_orthographic,
 )
+from engine.render3d.camera import Camera  # noqa: E402
+from engine.render3d.outline import apply_outline, outline_mask  # noqa: E402
 from engine.render3d.mesh import (  # noqa: E402
     Mesh, make_cube, make_pyramid, make_plane, load_obj, draw_wireframe,
 )
@@ -300,6 +302,106 @@ def test_face_dither_off_gives_one_flat_color():
 def test_face_dither_on_keeps_two_color_mix():
     cols, p = _lit_at(0.6, face_dither=True)           # mid ile brown arası, pay 0.4
     assert cols == {p["mid"], p["brown"]}
+
+
+
+# ---------------------------------------------------------------- aşama 5: kontur ve kamera
+def _neighbors_same(rt):
+    """İç pikseller: kendisi ve 4 komşusu boyanmış, hepsi aynı objeden."""
+    oid, f = rt.object_id, rt.filled
+    inner = np.zeros_like(f)
+    c = oid[1:-1, 1:-1]
+    inner[1:-1, 1:-1] = (f[1:-1, 1:-1] & (oid[:-2, 1:-1] == c) & (oid[2:, 1:-1] == c)
+                         & (oid[1:-1, :-2] == c) & (oid[1:-1, 2:] == c))
+    return inner
+
+
+def _outlined_cube(enabled=True):
+    p = pal("blood_coal")
+    rt = RenderTarget()
+    cam = Camera(eye=(0, 0, -6), focal=140, center=(128, 190))
+    draw_shaded_mesh(rt, p, make_cube(2), compose(rotate_x(-0.5), rotate_y(0.7)), cam,
+                     RAMPS["stone"], object_id=1)
+    before = rt.color.copy()
+    mask = apply_outline(rt, p, enabled=enabled)
+    return rt, before, mask, p
+
+
+def test_outline_only_on_edges():
+    rt, before, mask, p = _outlined_cube()
+    changed = (rt.color != before).any(axis=2)
+    assert mask.sum() > 0
+    assert (rt.color[mask] == p["bg0"]).all()               # sadece bg0 basıldı
+    assert not (changed & ~mask).any()                      # maske dışında hiçbir piksel değişmedi
+    assert not (mask & _neighbors_same(rt)).any()           # yüz içlerine dokunulmadı
+    f = rt.filled                                            # boşlukla komşu her obje pikseli kenardır
+    silhouette = f & ~_neighbors_same(rt)
+    assert (mask == silhouette).all()                       # tek obje, dışbükey: kontur = siluet, 1 px
+
+
+def test_outline_off_changes_nothing():
+    rt, before, mask, _ = _outlined_cube(enabled=False)
+    assert mask.sum() == 0 and (rt.color == before).all()
+
+
+def test_outline_goes_on_front_object():
+    p = {"a": RED, "b": BLUE, "bg0": (11, 8, 9)}
+    rt = RenderTarget()
+    draw_triangle(rt, [[100, 200], [180, 200], [140, 280]], [5, 5, 5], RED, object_id=1)    # önde
+    draw_triangle(rt, [[60, 150], [220, 150], [140, 320]], [10, 10, 10], BLUE, object_id=2)  # arkada
+    mask = outline_mask(rt)
+    # iki objenin değdiği yerde çizgi öndeki (1) objenin pikselinde
+    touching = np.zeros_like(mask)
+    oid = rt.object_id
+    touching[:, :-1] |= (oid[:, :-1] == 1) & (oid[:, 1:] == 2)
+    touching[:, 1:] |= (oid[:, 1:] == 1) & (oid[:, :-1] == 2)
+    assert (mask[touching]).all()
+    assert not (mask & (oid == 2) & (np.roll(oid, 1, 1) == 1)).any()   # arkadakinin pikseli boyanmadı
+
+
+def _iso_frames(snap, n=10, step_px=0.3):
+    """İzometrik kamera her karede ekranda step_px piksel sağa kayar. Kareleri döndürür."""
+    p = pal("blood_coal")
+    cam = Camera.isometric(scale=16, center=(135, 240), snap=snap)
+    right = cam.view()[0, :3]                                  # kameranın sağ ekseni (dünyada)
+    frames = []
+    for k in range(n):
+        c = Camera.isometric(scale=16, center=(135, 240), snap=snap)
+        c.move(right * step_px * k / c.scale)
+        rt = RenderTarget()
+        draw_shaded_mesh(rt, p, make_cube(2), compose(rotate_y(0.3)), c, RAMPS["blood"], object_id=1)
+        frames.append(rt)
+    return frames
+
+
+def _integer_shift(a, b, max_shift=6):
+    """b, a'nın tam piksel yatay kaydırılmış hali mi? Evetse kayma miktarı, değilse None."""
+    for dx in range(-max_shift, max_shift + 1):
+        if (np.roll(a.object_id, dx, axis=1) == b.object_id).all() and            (np.roll(a.color, dx, axis=1) == b.color).all():
+            return dx
+    return None
+
+
+def test_snapping_moves_in_whole_pixels():
+    frames = _iso_frames(snap=True)
+    shifts = [_integer_shift(frames[0], f) for f in frames]
+    assert None not in shifts                                  # her kare, ilkinin tam kaydırması
+    steps = np.diff(shifts)
+    assert set(steps.tolist()) <= {0, -1}                      # 0.3 px adımda: ya yerinde ya 1 px
+    assert shifts[-1] == -3                                    # 9 * 0.3 = 2.7 px → 3 px (sahne sola)
+
+
+def test_without_snapping_shape_wobbles():
+    frames = _iso_frames(snap=False)
+    assert any(_integer_shift(frames[0], f) is None for f in frames)
+
+
+def test_isometric_is_2_to_1():
+    cam = Camera.isometric(scale=16, center=(0, 0))
+    pts = transform_points(cam.view(), [[0, 0, 0], [1, 0, 0]])
+    xy, _ = cam.project(pts)
+    dx, dy = xy[1] - xy[0]
+    assert abs(abs(dx) - 2 * abs(dy)) <= 1                     # yerdeki x kenarı: 2 yana, 1 aşağı
 
 
 # ---------------------------------------------------------------- düz çalıştırma

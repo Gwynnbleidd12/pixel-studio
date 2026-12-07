@@ -10,6 +10,8 @@ Matrisler noktayı soldan çarpar: p' = M @ p. compose(A, B) önce B'yi, sonra A
     view = look_at(eye=(0, 2, -6), target=(0, 0, 0))
     cam = transform_points(view, cube)
     xy, ok = project_perspective(cam, focal=120, center=(135, 200))
+
+Kamera nesnesi (eye, target, mod, snapping): camera.py
 """
 import numpy as np
 
@@ -106,15 +108,16 @@ def look_at(eye, target, up=(0, 1, 0)):
 
 
 # ---------------------------------------------------------------- projeksiyon
-def _to_pixels(sx, sy):
+def to_pixels(sx, sy):
     """Ekran koordinatını tamsayıya yuvarlar. floor(x+0.5): 2.5 → 3, -2.5 → -2 (hep aynı yöne)."""
     return np.stack([np.floor(sx + 0.5), np.floor(sy + 0.5)], axis=1).astype(int)
 
 
-def project_perspective(points, focal, center, near=NEAR):
+def project_perspective(points, focal, center, near=NEAR, round_px=True):
     """Kamera uzayındaki (N,3) noktaları ekrana çizer: uzaktaki küçük görünür.
     sx = cx + x*focal/z, sy = cy - y*focal/z (ekranda y aşağı).
-    Döner: (xy (N,2) int, visible (N,) bool). Görünmeyen noktaların xy'si (0,0)'dır, kullanma."""
+    Döner: (xy (N,2), visible (N,) bool). Görünmeyen noktaların xy'si (0,0)'dır, kullanma.
+    round_px=False: xy tamsayıya yuvarlanmadan (float) döner; pixel snapping bunu kullanır."""
     p = np.atleast_2d(np.asarray(points, dtype=float))
     z = p[:, 2]
     visible = z > near
@@ -122,35 +125,20 @@ def project_perspective(points, focal, center, near=NEAR):
     cx, cy = center
     sx = np.where(visible, cx + p[:, 0] * focal / z_safe, 0.0)
     sy = np.where(visible, cy - p[:, 1] * focal / z_safe, 0.0)
-    return _to_pixels(sx, sy), visible
+    if not round_px:
+        return np.stack([sx, sy], axis=1), visible
+    return to_pixels(sx, sy), visible
 
 
-def project_orthographic(points, scale, center, near=None):
+def project_orthographic(points, scale, center, near=None, round_px=True):
     """Kamera uzayındaki (N,3) noktaları mesafeyle küçültmeden çizer (2.5D / izometrik).
     sx = cx + x*scale, sy = cy - y*scale. near verilirse z <= near olanlar görünmez sayılır.
-    Döner: (xy (N,2) int, visible (N,) bool)."""
+    Döner: (xy (N,2), visible (N,) bool). round_px=False: float döner."""
     p = np.atleast_2d(np.asarray(points, dtype=float))
     visible = np.ones(len(p), dtype=bool) if near is None else p[:, 2] > near
     cx, cy = center
-    return _to_pixels(cx + p[:, 0] * scale, cy - p[:, 1] * scale), visible
+    sx, sy = cx + p[:, 0] * scale, cy - p[:, 1] * scale
+    if not round_px:
+        return np.stack([sx, sy], axis=1), visible
+    return to_pixels(sx, sy), visible
 
-
-# ---------------------------------------------------------------- kamera nesnesi
-class Camera:
-    """Kameranın bütün ayarları tek yerde: nerede, nereye bakıyor, nasıl çiziyor.
-    ortho=False: perspektif (focal kullanılır); ortho=True: ortografik (scale kullanılır)."""
-
-    def __init__(self, eye, target=(0, 0, 0), up=(0, 1, 0), focal=120, center=(135, 240),
-                 ortho=False, scale=20, near=NEAR):
-        self.eye, self.target, self.up = eye, target, up
-        self.focal, self.center, self.ortho, self.scale, self.near = focal, center, ortho, scale, near
-
-    def view(self):
-        """Dünya → kamera uzayı matrisi."""
-        return look_at(self.eye, self.target, self.up)
-
-    def project(self, cam_points):
-        """Kamera uzayındaki noktaları piksele çevirir: (xy int, visible)."""
-        if self.ortho:
-            return project_orthographic(cam_points, self.scale, self.center, self.near)
-        return project_perspective(cam_points, self.focal, self.center, self.near)

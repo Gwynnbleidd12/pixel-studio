@@ -17,8 +17,10 @@ from engine.render3d.shading import (  # noqa: E402
 )
 from engine.render3d.math3d import transform_points  # noqa: E402
 from engine.render3d.raster import prepare_mesh  # noqa: E402
-from engine.render3d.math3d import Camera, rotate_x, rotate_y, compose  # noqa: E402
-from engine.render3d.mesh import make_cube, draw_wireframe  # noqa: E402
+from engine.render3d.math3d import rotate_x, rotate_y, compose, translate  # noqa: E402
+from engine.render3d.camera import Camera  # noqa: E402
+from engine.render3d.outline import apply_outline  # noqa: E402
+from engine.render3d.mesh import make_cube, make_plane, make_pyramid, draw_wireframe  # noqa: E402
 from engine.render3d.raster import RenderTarget, draw_mesh  # noqa: E402
 
 W, H, K = 270, 480, 4
@@ -138,12 +140,51 @@ def check_08_face_dither_rotation(p):
     return img, jumps
 
 
+def check_04_outline_cube(p):
+    """Solda kontur kapalı, sağda açık. Küp (blood) önde, piramit (stone) arkada:
+    siluet ve iki objenin değdiği kenar bg0 çizgi alır; yüzler arası kenar almaz."""
+    img = Image.new("RGB", (W, 200), p["bg1"])
+    draw_text(img, (40, 8), "kapalı", p["light"], size=16)
+    draw_text(img, (176, 8), "açık", p["light"], size=16)
+    for col, on in enumerate((False, True)):
+        rt = RenderTarget(130, 160)
+        cam = Camera(eye=(0, 0, -7), focal=80, center=(65, 84))
+        draw_shaded_mesh(rt, p, make_pyramid(2.6), compose(translate([1.3, 0.6, 2.5]), rotate_y(0.4)),
+                         cam, RAMPS["stone"], object_id=2)
+        draw_shaded_mesh(rt, p, make_cube(2), compose(translate([-0.9, -0.6, 0]), rotate_x(-0.5),
+                         rotate_y(0.7)), cam, RAMPS["blood"], object_id=1)
+        apply_outline(rt, p, enabled=on)
+        cell = rt.composite(Image.new("RGB", (130, 160), p["bg1"]))
+        img.paste(cell, (col * 138 + 4, 34))
+    return img
+
+
+def check_05_iso_scene(p):
+    """İzometrik (ortografik, 2:1) küçük sahne: zemin + 3 küp, kontur açık, snapping açık.
+    Tuval 270x480; sahne güvenli kutunun ortasında."""
+    img = Image.new("RGB", (W, H), p["night"])
+    cam = Camera.isometric(scale=18, center=(128, 196), snap=True)
+    rt = RenderTarget(W, H)
+    scene = [  # (mesh, model, rampa, object_id)
+        (make_plane(6, 6), translate([0, 0, 0]), "stone", 1),
+        (make_cube(2), translate([-1.2, 1.0, 0.6]), "blood", 2),
+        (make_cube(1.4), translate([1.4, 0.7, -0.8]), "stone", 3),
+        (make_cube(0.8), compose(translate([1.4, 1.8, -0.8]), rotate_y(0.5)), "chrome", 4),
+    ]
+    for mesh, model, ramp, oid in scene:
+        draw_shaded_mesh(rt, p, mesh, model, cam, RAMPS[ramp], object_id=oid)
+    apply_outline(rt, p)
+    return rt.composite(img)
+
+
 def main():
     p = pal("blood_coal")
     checks = {"01_wireframe_cube.png": check_01_wireframe_cube,
               "02_solid_cube.png": check_02_solid_cube,
               "03_ramps.png": check_03_ramps,
               "07_face_dither_compare.png": check_07_face_dither_compare,
+              "04_outline_cube.png": check_04_outline_cube,
+              "05_iso_scene.png": check_05_iso_scene,
               "08_face_dither_rotation.png": check_08_face_dither_rotation}
     for name, fn in checks.items():
         out = fn(p)
